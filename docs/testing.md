@@ -9,7 +9,7 @@ Guida pratica per chi ha un PC Windows 11 con l'SDK di .NET 10 e vuole verificar
 | `FolderLeap.Core` (ricerca, scansione, indice salvato, aggiornamento, testi) | Compilato ed eseguito su Linux: tutti i test passati, 1 saltato |
 | Benchmark | Eseguito su Linux |
 | `FolderLeap.App` (finestra, tray, scorciatoia, impostazioni, icona) | Scritto su Linux, dove non si può compilare. **Compilato e avviato su Windows il 30/12/2026**: funziona. I controlli della sezione 6 non sono ancora stati riportati uno per uno |
-| Finestre Apri/Salva e trascinamento (tappa 4) | Regole e procedure provate in Core su Linux con finestre simulate. Finestre Apri provate su Windows 11 il 30/12/2026: funzionano. Finestre Salva: la via della barra dell'indirizzo è stata scelta con la prova automatica dello stesso giorno (ha funzionato in tutti i casi provati); **il suo collegamento nel programma non è ancora stato compilato né provato**: vedi la sezione 7 |
+| Finestre Apri/Salva e trascinamento (tappa 4) | Regole e procedure provate in Core su Linux con finestre simulate. Finestre Apri provate su Windows 11 il 30/12/2026: funzionano. Finestre Salva spostate attraverso la barra dell'indirizzo: provate lo stesso giorno con la prova automatica e con il Blocco note, funzionano. Programma per programma: vedi la sezione 7 |
 
 Se un comando dà errore, copiare l'intero messaggio: serve così com'è per correggere.
 

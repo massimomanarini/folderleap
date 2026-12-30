@@ -1,6 +1,6 @@
 # FolderLeap: tabella di compatibilità
 
-Dove funziona che cosa, programma per programma. **Al 30/12/2026 nessuna riga è stata provata**: la tabella è da compilare seguendo `docs/testing.md` (sezione 7 per finestre e trascinamento, sezione 3 di `spec.md` per gli archivi). Una casella vuota significa "non provato", non "funziona".
+Dove funziona che cosa, programma per programma. **Al 30/12/2026 sono compilate solo la prova automatica e il Blocco note**: il resto è da compilare seguendo `docs/testing.md` (sezione 7 per finestre e trascinamento, sezione 3 di `spec.md` per gli archivi). Una casella vuota significa "non provato", non "funziona".
 
 Come compilare:
 - **Esito**: `ok`, `no`, `in parte` (con una nota), oppure vuoto se non provato.
@@ -16,7 +16,7 @@ Sistema su cui il programma è stato avviato finora: Windows 11. **Windows 10 no
 | Dove | Data | Esito | Note |
 |---|---|---|---|
 | GitHub Actions, `windows-latest` | | | |
-| PC del titolare, Windows 11 | 30/12/2026 | vedi dettaglio | Due esecuzioni: la prima versione della prova e quella con le 18 combinazioni. La versione attuale (controllo regolare) non è ancora stata eseguita |
+| PC del titolare, Windows 11 | 30/12/2026 | ok, `0 failed` | Tre esecuzioni: la prima versione della prova, quella con le 18 combinazioni e il controllo regolare con la via definitiva (percorso fino a 230 caratteri, accenti, nome modificato, cartella inesistente) |
 
 Dettaglio della prova del 30/12/2026 (finestre aperte dalla prova stessa, non da programmi reali):
 
@@ -36,7 +36,7 @@ Dettaglio della prova del 30/12/2026 (finestre aperte dalla prova stessa, non da
 
 Nota di lettura: nella prima versione alcuni controlli sul nome risultavano falliti solo perché Windows nascondeva le estensioni ("Proposed name" invece di "Proposed name.txt"). Erano falsi allarmi; la prova ora confronta con il testo letto all'inizio.
 
-In seguito a queste prove: **nelle finestre Salva di nuovo tipo il programma si sposta attraverso la barra dell'indirizzo**, senza mai scrivere nella casella del nome né premere pulsanti; nelle finestre incerte (vecchio tipo) e in quelle di scelta cartella copia il percorso. Il collegamento di questa via nel programma è stato scritto dopo le prove e **non è ancora stato provato**: le righe della sezione 3 restano vuote.
+In seguito a queste prove: **nelle finestre Salva di nuovo tipo il programma si sposta attraverso la barra dell'indirizzo**, senza mai scrivere nella casella del nome né premere pulsanti; nelle finestre incerte (vecchio tipo) e in quelle di scelta cartella copia il percorso. Il titolare ha poi provato la stessa via nel programma con il Blocco note. Le altre righe della sezione 3 restano vuote finché qualcuno non le prova.
 
 ## 2. Finestre Apri
 
@@ -65,7 +65,7 @@ In ogni riga la domanda è una sola: **dopo Invio, il nome proposto è identico 
 
 | Programma e versione | Punto di partenza | Riconosciuta come | Cartella cambiata | Nome proposto identico | Nome modificato dall'utente identico | Data | Note |
 |---|---|---|---|---|---|---|---|
-| Blocco note | File → Salva con nome | | | | | | |
+| Blocco note, Windows 11 | File → Salva con nome | Salva | ok | ok | ok | 30/12/2026 | Esito riferito dal titolare |
 | Word | File → Salva con nome → Sfoglia | | | | | | |
 | Excel | File → Salva con nome → Sfoglia | | | | | | |
 | Outlook classico | Salva allegato | | | | | | |
