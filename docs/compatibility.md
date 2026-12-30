@@ -86,6 +86,8 @@ FolderLeap non le pilota: copia il percorso e avvisa. Qui si annota solo se veng
 
 ## 5. Trascinamento
 
+Il 30/12/2026 il titolare ha provato allegati in Gmail e trascinamento su Windows 11 e ha riferito che funzionano, senza indicare browser, versioni e singoli casi. Per questo le righe qui sotto e quelle di Gmail nella sezione 2 restano vuote: vanno rifatte annotando i dettagli.
+
 | Destinazione | Un file | Più file | Originale rimasto al suo posto | Data | Note |
 |---|---|---|---|---|---|
 | Esplora risorse | | | | | |

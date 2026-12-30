@@ -7,7 +7,7 @@ Ricerca istantanea di cartelle e file per Windows 11: scorciatoia, due parole, I
 - **Licenza:** Apache License 2.0, repository pubblico
 - **Descrizione breve (GitHub):** *Instant folder and file search for Windows. Type two words, land in the right folder, from any app.*
 
-Stato: 30/12/2026, versione 3. Rispetto alla versione 2: revisione del progetto, tappe 1 e 2 realizzate e provate, tappa 3 compilata e avviata su Windows (sezione 10).
+Stato: 30/12/2026, versione 4. Le tappe da 1 a 4 sono fatte e la prima anteprima pubblica, 0.1.0, è uscita lo stesso giorno (sezione 10). Per riprendere il lavoro: `CLAUDE.md`, nella cartella principale, riassume regole, comandi e prossimi passi.
 
 ---
 
@@ -90,6 +90,7 @@ folderleap/
   Directory.Build.props  impostazioni comuni a tutti i progetti
   README.md              in inglese
   README.it.md           la stessa pagina in italiano: le due vanno aggiornate insieme
+  CLAUDE.md              punto di partenza per chi sviluppa: regole, comandi, stato, prossimi passi
   LICENSE                Apache License 2.0
   NOTICE                 attribuzione all'autore, da mantenere in ogni redistribuzione
   src/
@@ -515,7 +516,7 @@ Obiettivi da verificare, non misure.
 | 3 | Finestra, tray, scorciatoia, impostazioni, apertura in Esplora risorse, copia | **Prima versione usabile: farla provare qui** | **Compilata e avviata su Windows** dal titolare il 30/12/2026 (SDK 10.0.405): funziona, la ricerca è veloce. I controlli di `docs/testing.md` non sono ancora stati riportati uno per uno |
 | 4 | Trascinamento e aggancio Apri/Salva | Tabella di compatibilità compilata; il nome proposto in Salva non cambia mai | **Fatta** (30/12/2026). Finestre Apri, finestre Salva e trascinamento funzionano su Windows 11: la prova automatica passa e il titolare le ha provate a mano. Resta da compilare la tabella di compatibilità, programma per programma |
 | 5 | Uso recente, precaricamento, cartella di appoggio | Obiettivi della sezione 8 misurati su un PC reale | Da fare |
-| 6 | Distribuzione: installer, firma, aggiornamenti, README | Installazione pulita su un PC senza strumenti di sviluppo | **Iniziata.** Scritti l'installer per utente (Inno Setup), lo script che crea i pacchetti e i flussi di compilazione e rilascio su GitHub, con prova automatica dell'installer: **da verificare con la prima esecuzione di CI**, vedi `docs/releasing.md`. Mancano firma del codice e aggiornamenti automatici |
+| 6 | Distribuzione: installer, firma, aggiornamenti, README | Installazione pulita su un PC senza strumenti di sviluppo | **Iniziata.** Anteprima 0.1.0 pubblicata il 30/12/2026 come pre-release, con installer, zip e impronte creati sul PC del titolare da `build/package.ps1`. I flussi su GitHub sono scritti ma **non sono ancora mai stati eseguiti**, vedi `docs/releasing.md`. Mancano: conferma dell'installazione su un PC senza strumenti di sviluppo, firma del codice, aggiornamenti automatici |
 
 ### Cosa manca rispetto alla sezione 6
 Rinviato di proposito, per tenere piccola la parte che non si può provare in automatico:
@@ -550,14 +551,15 @@ dotnet publish src/FolderLeap.App -c Release -r win-x64 --self-contained true `
 - Il progetto non usa pacchetti NuGet. La pubblicazione `--self-contained` scarica però da nuget.org i componenti di .NET da includere nell'eseguibile: serve la rete.
 - Gli stessi comandi girano su GitHub a ogni push (`.github/workflows/ci.yml`, su Windows). Lì `build/package.ps1` crea anche zip, installer e impronte SHA-256, e l'installer viene installato e disinstallato per prova. Un tag `v…` prepara la bozza di un rilascio con gli stessi file, creati dallo stesso script (`release.yml`). La procedura è in `docs/releasing.md`.
 
-**Cosa è stato provato davvero.** Core, test e benchmark sono compilati ed eseguiti su Linux a ogni modifica. Il progetto App è stato scritto su Linux, dove non si può compilare; il titolare lo ha compilato e avviato su Windows il 30/12/2026. I controlli manuali di `docs/testing.md` non sono ancora stati riportati uno per uno: fino ad allora le singole funzioni dell'App vanno considerate non verificate. L'aggancio alle finestre Apri/Salva e il trascinamento (tappa 4) sono stati scritti dopo quella prova e non sono ancora stati compilati né eseguiti su Windows.
+**Cosa è stato provato davvero.** Core, test e benchmark sono compilati ed eseguiti su Linux a ogni modifica. Il progetto App è stato scritto su Linux, dove non si può compilare; il titolare lo ha compilato e avviato su Windows il 30/12/2026. Lo stesso giorno, sempre su Windows 11, ha provato l'aggancio alle finestre Apri e Salva (prova automatica con `0 failed`, poi il Blocco note) e il trascinamento, e ha creato i pacchetti della 0.1.0. I controlli manuali di `docs/testing.md` non sono stati riportati uno per uno: ciò che non è scritto qui o in `docs/compatibility.md` va considerato non verificato. Non sono mai stati provati: Google Drive in streaming, Windows 10, i flussi su GitHub.
 
 ---
 
 ## 12. Decisioni aperte
-1. **Modello di distribuzione.** Il codice è aperto; resta da decidere se offrire a pagamento installazione, assistenza o versioni pronte. Incide solo sulla tappa 6.
-2. **Configurazione condivisa** tra i PC di uno stesso ufficio: per ora ogni PC ha la sua, copiabile a mano.
-3. **Firma del codice.** Eseguibile e installer non sono firmati: SmartScreen può avvisare al primo avvio. Un certificato di firma ha un costo annuale; finché non c'è, le note di rilascio lo dicono e riportano le impronte SHA-256.
+1. **Configurazione condivisa** tra i PC di uno stesso ufficio: per ora ogni PC ha la sua, copiabile a mano.
+2. **Firma del codice.** Eseguibile e installer non sono firmati: SmartScreen può avvisare al primo avvio. Un certificato di firma ha un costo annuale; da valutare SignPath Foundation, che offre la firma gratuita ai progetti open source che accetta. Finché la firma non c'è, le note di rilascio lo dicono e riportano le impronte SHA-256.
+
+**Decisa il 30/12/2026: distribuzione.** FolderLeap resta libero, gratuito e pubblico. Nessuna versione privata o a pagamento.
 
 ---
 

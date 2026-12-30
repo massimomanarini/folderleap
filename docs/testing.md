@@ -228,7 +228,7 @@ Premere `Ctrl+Shift+Space` da un programma qualsiasi (per esempio dal Blocco not
 
 ## 7. Controlli manuali della tappa 4: finestre Apri/Salva e trascinamento
 
-Le finestre Apri sono state provate su Windows 11; per le finestre Salva oggi il risultato atteso è uno solo: **il percorso viene copiato e nella finestra non cambia nulla**. Conviene seguire la sezione nell'ordine: prima la prova automatica, poi il Blocco note, poi i programmi veri. Gli esiti vanno riportati in `docs/compatibility.md`.
+Le finestre Apri e Salva sono state provate su Windows 11 con la prova automatica e con il Blocco note. In una finestra Salva il risultato atteso è: **la cartella cambia, il nome proposto resta identico, la finestra resta aperta**. Conviene seguire la sezione nell'ordine: prima la prova automatica, poi il Blocco note, poi i programmi veri. Gli esiti vanno riportati in `docs/compatibility.md`.
 
 **Regola da tenere d'occhio in ogni prova di salvataggio: il nome del file proposto non deve mai cambiare, e nessun file deve essere salvato o sovrascritto senza che lo si chieda.** Per le prove usare la cartella `FolderLeapProva`, non documenti veri.
 

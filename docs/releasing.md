@@ -2,7 +2,7 @@
 
 Guida breve per chi mantiene il progetto. Una versione nasce da un tag: GitHub compila, prepara i file e crea una **bozza** di rilascio. Niente diventa pubblico finché la bozza non viene controllata e pubblicata a mano.
 
-> Stato al 30/12/2026: i flussi di lavoro (`.github/workflows/`), gli script in `build/` e lo script dell'installer (`installer/folderleap.iss`) sono stati scritti su Linux, dove non si possono eseguire. La loro verifica è l'esecuzione di CI su GitHub: finché non è verde, vanno considerati non provati.
+> Stato al 30/12/2026: la versione 0.1.0 è stata creata **a mano**, sul PC del titolare, perché quel giorno le esecuzioni di GitHub Actions restavano in coda. `build/package.ps1` e `installer/folderleap.iss` hanno quindi funzionato su Windows 11. I flussi di lavoro (`.github/workflows/`) e le due prove automatiche `smoke-test-*.ps1` non sono invece mai stati eseguiti: finché CI non è verde, vanno considerati non provati. Per rifare a mano una versione: "Compilare l'installer a mano", in fondo.
 
 ## Cosa succede da solo
 
@@ -29,7 +29,7 @@ Zip, installer e impronte nascono sempre da `build/package.ps1`, sia in CI sia n
 <Version>0.2.0</Version>
 ```
 
-Da lì arriva alla scheda "Informazioni" del programma, al nome dei file e all'installer. Committare e portare la modifica su `main`.
+Da lì arriva alla scheda "Informazioni" del programma, al nome dei file e all'installer. Committare e portare la modifica su `main`, **senza `[skip ci]` nel messaggio**: se il commit a cui punta il tag lo contiene, GitHub non avvia il flusso di rilascio. È successo con `v0.1.0`.
 
 **2. Controllare che `main` sia a posto.** L'ultima esecuzione di CI su `main` deve essere verde. Conviene scaricare l'eseguibile allegato a quell'esecuzione e provarlo (`docs/testing.md`).
 
@@ -85,7 +85,7 @@ dotnet publish src/FolderLeap.App -c Release -r win-x64 --self-contained true `
 .\build\package.ps1 -PublishDir artifacts\publish -OutputDir artifacts\release
 ```
 
-In `artifacts\release\` escono zip, installer e `SHA256SUMS.txt`, con la versione letta da `Directory.Build.props` (oppure quella indicata con `-Version`). La cartella `artifacts` non entra nel repository. Se PowerShell rifiuta di eseguire lo script: `powershell -ExecutionPolicy Bypass -File build\package.ps1 ...`.
+In `artifacts\release\` escono zip, installer e `SHA256SUMS.txt`, con la versione letta da `Directory.Build.props` (oppure quella indicata con `-Version`). La cartella `artifacts` non entra nel repository. I tre file si allegano poi a mano: GitHub → Releases → "Draft a new release", con il tag della versione su `main` e la spunta "Set as a pre-release". Se PowerShell rifiuta di eseguire lo script: `powershell -ExecutionPolicy Bypass -File build\package.ps1 ...`.
 
 Gli altri due script di `build/` installano e disinstallano FolderLeap e ne riscrivono la configurazione: sono fatti per la macchina di GitHub, **non vanno eseguiti su un PC dove FolderLeap è in uso**.
 
