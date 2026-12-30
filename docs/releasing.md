@@ -2,16 +2,24 @@
 
 Guida breve per chi mantiene il progetto. Una versione nasce da un tag: GitHub compila, prepara i file e crea una **bozza** di rilascio. Niente diventa pubblico finché la bozza non viene controllata e pubblicata a mano.
 
-> Stato al 30/12/2026: i due flussi di lavoro (`.github/workflows/`) e lo script dell'installer (`installer/folderleap.iss`) sono scritti ma **non ancora eseguiti**. La prima esecuzione può richiedere correzioni: guardare l'esito nella scheda Actions.
+> Stato al 30/12/2026: i flussi di lavoro (`.github/workflows/`), gli script in `build/` e lo script dell'installer (`installer/folderleap.iss`) sono stati scritti su Linux, dove non si possono eseguire. La loro verifica è l'esecuzione di CI su GitHub: finché non è verde, vanno considerati non provati.
 
 ## Cosa succede da solo
 
 | Quando | Flusso | Cosa fa |
 |---|---|---|
-| A ogni push su `main` o su un ramo `stage-*`, a ogni pull request, o a mano dalla scheda Actions | `ci.yml` | Esegue i test, compila tutta la soluzione, pubblica l'eseguibile e lo allega all'esecuzione per 7 giorni |
-| Quando si invia un tag `v…` | `release.yml` | Controlla che il tag corrisponda alla versione del progetto, esegue i test, pubblica l'eseguibile, crea zip e installer, calcola le impronte SHA-256, crea la bozza di rilascio con i file allegati |
+| A ogni push su `main` o su un ramo `stage-*`, a ogni pull request, o a mano dalla scheda Actions | `ci.yml` | Esegue i test, compila tutta la soluzione, pubblica l'eseguibile, crea zip, installer e impronte e li allega all'esecuzione per 7 giorni. Poi prova l'installer sulla macchina di GitHub (vedi sotto) e avvia il programma per qualche secondo |
+| Quando si invia un tag `v…` | `release.yml` | Controlla che il tag corrisponda alla versione del progetto, esegue i test, pubblica l'eseguibile, crea zip, installer e impronte con lo stesso script di CI, crea la bozza di rilascio con i file allegati |
 
 Nessun flusso crea tag, pubblica rilasci o modifica il codice.
+
+Zip, installer e impronte nascono sempre da `build/package.ps1`, sia in CI sia nel rilascio: un rilascio vero non è mai la prima volta che quel codice gira. I file allegati a un'esecuzione di CI (scheda Actions → l'esecuzione → Artifacts) sono quindi uguali a quelli di un rilascio, e si possono scaricare per provare l'installer prima di creare un tag.
+
+**Prova automatica dell'installer** (`build/smoke-test-installer.ps1`, solo in CI): installazione silenziosa; controllo che `FolderLeap.exe`, `LICENSE.txt`, `NOTICE.txt` e il collegamento nel menu Start siano al loro posto; creazione di un valore `FolderLeap` in `HKCU\...\Run` e di un file nella cartella dei dati; disinstallazione silenziosa; controllo che la cartella del programma, il collegamento e il valore `Run` siano spariti e che la cartella dei dati sia rimasta. Non sostituisce la prova a mano del passo 4: non vede le finestre.
+
+**Prova automatica dell'avvio** (`build/smoke-test-app.ps1`, solo in CI): avvia l'eseguibile con un piccolo archivio di prova e controlla che resti in esecuzione, scriva l'indice e il log, e che nel log non ci siano errori né nomi di file. È l'ultimo passo perché è il meno prevedibile su una macchina senza utente: se si rivelasse instabile, si toglie.
+
+**Se il flusso di rilascio viene rieseguito** per lo stesso tag: aggiorna i file della bozza. Se invece il rilascio è già stato pubblicato si ferma senza toccare nulla: i file di una versione pubblicata non si sostituiscono, si fa una versione nuova.
 
 ## Passi
 
@@ -74,10 +82,14 @@ dotnet publish src/FolderLeap.App -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:PublishReadyToRun=true `
   -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/publish
 
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.2.0 installer\folderleap.iss
+.\build\package.ps1 -PublishDir artifacts\publish -OutputDir artifacts\release
 ```
 
-L'installer esce in `artifacts\release\`. La cartella `artifacts` non entra nel repository.
+In `artifacts\release\` escono zip, installer e `SHA256SUMS.txt`, con la versione letta da `Directory.Build.props` (oppure quella indicata con `-Version`). La cartella `artifacts` non entra nel repository. Se PowerShell rifiuta di eseguire lo script: `powershell -ExecutionPolicy Bypass -File build\package.ps1 ...`.
+
+Gli altri due script di `build/` installano e disinstallano FolderLeap e ne riscrivono la configurazione: sono fatti per la macchina di GitHub, **non vanno eseguiti su un PC dove FolderLeap è in uso**.
+
+Una versione con suffisso, come `0.2.0-beta.1`, è ammessa: compare per intero nei nomi dei file e nell'elenco delle app, mentre nelle proprietà del file di setup resta la sola parte numerica.
 
 ## Da non cambiare mai
 

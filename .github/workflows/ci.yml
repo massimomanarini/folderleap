@@ -1,7 +1,8 @@
 name: CI
 
-# Tests, a full Release build and a ready-to-run executable for every push to main and to the
-# stage-* branches, for pull requests, and on request from the Actions tab.
+# Tests, a full Release build and the files of a release (zip, installer, checksums) for every push
+# to main and to the stage-* branches, for pull requests, and on request from the Actions tab.
+# The installer is also installed and uninstalled on the runner, so a real release is never its first run.
 on:
   push:
     branches:
@@ -24,7 +25,7 @@ env:
 
 jobs:
   build:
-    name: Test, build, publish
+    name: Test, build, package
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -52,10 +53,37 @@ jobs:
           -p:IncludeNativeLibrariesForSelfExtract=true
           -o artifacts/publish
 
-      - name: Upload the executable
+      # Same script as a real release; the version comes from Directory.Build.props.
+      - name: Build the zip, the installer and the checksums
+        shell: pwsh
+        run: ./build/package.ps1 -PublishDir artifacts/publish -OutputDir artifacts/release
+
+      # Uploaded before the smoke tests, so the files can be downloaded even when a test fails.
+      - name: Upload the release files
         uses: actions/upload-artifact@v4
         with:
-          name: FolderLeap-win-x64-${{ github.sha }}
-          path: artifacts/publish/FolderLeap.exe
+          name: FolderLeap-${{ github.sha }}
+          path: artifacts/release/
           if-no-files-found: error
           retention-days: 7
+
+      - name: Smoke test the installer (install, check, uninstall, check)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem -LiteralPath 'artifacts/release' -Filter 'FolderLeap-*-setup.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'No installer was built.' }
+          ./build/smoke-test-installer.ps1 -SetupPath $setup.FullName -LogDir (Join-Path $env:RUNNER_TEMP 'folderleap-installer-test')
+
+      - name: Upload the installer logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-logs-${{ github.sha }}
+          path: ${{ runner.temp }}/folderleap-installer-test/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # Last on purpose: a program with a tray icon on a machine without a user is the least predictable step.
+      - name: Smoke test the application (start, index, log)
+        shell: pwsh
+        run: ./build/smoke-test-app.ps1 -ExePath artifacts/publish/FolderLeap.exe

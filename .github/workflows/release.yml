@@ -28,6 +28,8 @@ jobs:
     env:
       # The tag name reaches the scripts only through this variable, never pasted into script text.
       TAG_NAME: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -42,13 +44,12 @@ jobs:
             Write-Error "The tag must look like v1.2.3 or v1.2.3-beta.1."
             exit 1
           }
-          [xml]$props = Get-Content -LiteralPath 'Directory.Build.props' -Raw
-          $version = @($props.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
-          if (-not $version) {
+          $node = Select-Xml -LiteralPath 'Directory.Build.props' -XPath '/Project/PropertyGroup/Version' | Select-Object -First 1
+          if (-not $node) {
             Write-Error "No <Version> found in Directory.Build.props."
             exit 1
           }
-          $version = "$version".Trim()
+          $version = $node.Node.InnerText.Trim()
           if ("v$version" -cne $tag) {
             Write-Error "The tag and the <Version> in Directory.Build.props ($version) do not match. Change one of the two."
             exit 1
@@ -56,6 +57,23 @@ jobs:
           # Safe to export: it is equal to the tag, which passed the pattern above.
           Add-Content -LiteralPath $env:GITHUB_ENV -Value "VERSION=$version" -Encoding utf8
           Write-Host "Releasing version $version"
+
+      # A published release is final: its files are never replaced. Only a draft may be updated by a second run.
+      - name: Refuse to touch a release that is already published
+        shell: pwsh
+        run: |
+          $isDraft = gh release view $env:TAG_NAME --json isDraft --jq '.isDraft' 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "No release exists for this tag yet: a draft will be created."
+            Add-Content -LiteralPath $env:GITHUB_ENV -Value "RELEASE_EXISTS=false" -Encoding utf8
+            exit 0
+          }
+          if ("$isDraft".Trim() -ne 'true') {
+            Write-Error "A release for this tag is already published. Its files are not replaced: use a new version number."
+            exit 1
+          }
+          Write-Host "A draft release for this tag exists: its files will be replaced."
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "RELEASE_EXISTS=true" -Encoding utf8
 
       - name: Set up .NET 10
         uses: actions/setup-dotnet@v4
@@ -72,82 +90,14 @@ jobs:
           -p:IncludeNativeLibrariesForSelfExtract=true
           -o artifacts/publish
 
-      # Inno Setup is usually present on the hosted Windows runners, but that is not guaranteed.
-      - name: Find or install Inno Setup
-        shell: pwsh
-        run: |
-          function Find-Iscc {
-            $candidates = @(
-              (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
-              (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
-            )
-            foreach ($candidate in $candidates) {
-              if (Test-Path -LiteralPath $candidate) { return $candidate }
-            }
-            $command = Get-Command 'iscc.exe' -ErrorAction SilentlyContinue
-            if ($command) { return $command.Source }
-            return $null
-          }
-          $iscc = Find-Iscc
-          if (-not $iscc) {
-            Write-Host "Inno Setup not found on this runner: installing it with Chocolatey."
-            choco install innosetup --no-progress --yes
-            if ($LASTEXITCODE -ne 0) {
-              Write-Error "Inno Setup could not be installed."
-              exit 1
-            }
-            $iscc = Find-Iscc
-          }
-          if (-not $iscc) {
-            Write-Error "ISCC.exe was not found even after installing Inno Setup."
-            exit 1
-          }
-          Add-Content -LiteralPath $env:GITHUB_ENV -Value "ISCC=$iscc" -Encoding utf8
-          Write-Host "Using $iscc"
-
+      # The same script that CI runs on every push.
       - name: Build the zip, the installer and the checksums
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $version = $env:VERSION
-          $root = (Get-Location).Path
-          $publish = Join-Path $root 'artifacts\publish'
-          $release = Join-Path $root 'artifacts\release'
-          New-Item -ItemType Directory -Force -Path $release | Out-Null
+        run: ./build/package.ps1 -Version $env:VERSION -PublishDir artifacts/publish -OutputDir artifacts/release
 
-          $exe = Join-Path $publish 'FolderLeap.exe'
-          if (-not (Test-Path -LiteralPath $exe)) { throw "FolderLeap.exe was not published." }
-
-          # Zip: the executable with the licence and the attribution notice.
-          $staging = Join-Path $root 'artifacts\zip'
-          New-Item -ItemType Directory -Force -Path $staging | Out-Null
-          Copy-Item -LiteralPath $exe -Destination $staging
-          Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination (Join-Path $staging 'LICENSE.txt')
-          Copy-Item -LiteralPath (Join-Path $root 'NOTICE') -Destination (Join-Path $staging 'NOTICE.txt')
-          $zip = Join-Path $release "FolderLeap-$version-win-x64.zip"
-          Compress-Archive -Path (Join-Path $staging '*') -DestinationPath $zip -Force
-
-          # Installer.
-          & $env:ISCC "/DAppVersion=$version" "/DSourceDir=$publish" "/O$release" (Join-Path $root 'installer\folderleap.iss')
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
-          $setup = Join-Path $release "FolderLeap-$version-setup.exe"
-          if (-not (Test-Path -LiteralPath $setup)) { throw "The installer was not produced." }
-
-          # Checksums, in the format that sha256sum understands.
-          $lines = foreach ($file in @($zip, $setup)) {
-            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $(Split-Path -Leaf $file)"
-          }
-          Set-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt') -Value $lines -Encoding ascii
-          Get-ChildItem -LiteralPath $release | Format-Table Name, Length
-
-      - name: Create the draft release
+      - name: Create or update the draft release
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
         run: |
-          $ErrorActionPreference = 'Stop'
           $version = $env:VERSION
           $tag = $env:TAG_NAME
           $files = @(
@@ -155,22 +105,32 @@ jobs:
             "artifacts/release/FolderLeap-$version-win-x64.zip",
             "artifacts/release/SHA256SUMS.txt"
           )
-          $notes = @(
-            "FolderLeap $version for Windows 10 and 11 (64-bit).",
-            "",
-            "- **FolderLeap-$version-setup.exe**: installer for the current user, no administrator rights needed.",
-            "- **FolderLeap-$version-win-x64.zip**: the program alone, to run from any folder.",
-            "- **SHA256SUMS.txt**: checksums of the two files above.",
-            "",
-            "The files are not digitally signed, so Windows SmartScreen may show a warning the first time: choose *More info*, then *Run anyway*."
-          )
-          Set-Content -LiteralPath 'artifacts/release-notes.md' -Value $notes -Encoding utf8
+          foreach ($file in $files) {
+            if (-not (Test-Path -LiteralPath $file)) { Write-Error "Missing file: $file"; exit 1 }
+          }
 
-          # A second run for the same tag updates the files of the existing draft instead of failing.
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
+          if ($env:RELEASE_EXISTS -eq 'true') {
+            # Checked again right before writing: the draft may have been published in the meantime.
+            $isDraft = gh release view $tag --json isDraft --jq '.isDraft'
+            if ($LASTEXITCODE -ne 0 -or "$isDraft".Trim() -ne 'true') {
+              Write-Error "The release for this tag is no longer a draft: nothing is replaced."
+              exit 1
+            }
             gh release upload $tag @files --clobber
           } else {
+            $notes = @(
+              "FolderLeap $version for Windows 10 and 11 (64-bit).",
+              "",
+              "- **FolderLeap-$version-setup.exe**: installer for the current user, no administrator rights needed.",
+              "- **FolderLeap-$version-win-x64.zip**: the program alone, to run from any folder.",
+              "- **SHA256SUMS.txt**: checksums of the two files above.",
+              "",
+              "The files are not digitally signed, so Windows SmartScreen may show a warning the first time: choose *More info*, then *Run anyway*."
+            )
+            Set-Content -LiteralPath 'artifacts/release-notes.md' -Value $notes -Encoding utf8
             gh release create $tag @files --draft --prerelease --verify-tag --title "FolderLeap $version" --notes-file 'artifacts/release-notes.md'
           }
-          if ($LASTEXITCODE -ne 0) { throw "gh failed with exit code $LASTEXITCODE." }
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "gh failed with exit code $LASTEXITCODE."
+            exit 1
+          }

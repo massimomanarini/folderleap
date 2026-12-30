@@ -1,6 +1,8 @@
 ﻿; FolderLeap installer, for Inno Setup 6.3 or later.
 ;
 ; Build it after publishing the application (see docs/releasing.md):
+;   build\package.ps1 -PublishDir artifacts\publish -OutputDir artifacts\release
+; or directly:
 ;   ISCC.exe /DAppVersion=0.1.0 /DSourceDir=C:\path\to\publish installer\folderleap.iss
 ;
 ; What it does, and what it never does:
@@ -18,6 +20,15 @@
   #define SourceDir "..\artifacts\publish"
 #endif
 
+; The version resource of the setup program accepts numbers only: "0.2.0-beta.1" becomes "0.2.0" there.
+; Everywhere else (file name, Apps list) the full version is shown.
+#define DashPos Pos("-", AppVersion)
+#if DashPos > 0
+  #define AppVersionNumeric Copy(AppVersion, 1, DashPos - 1)
+#else
+  #define AppVersionNumeric AppVersion
+#endif
+
 #define AppName "FolderLeap"
 #define AppExe "FolderLeap.exe"
 #define AppPublisher "Massimo Manarini"
@@ -33,7 +44,7 @@ AppPublisher={#AppPublisher}
 AppPublisherURL={#AppUrl}
 AppSupportURL={#AppUrl}/issues
 AppUpdatesURL={#AppUrl}/releases
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#AppVersionNumeric}
 
 ; Per-user install, no elevation, and no way to ask for it.
 PrivilegesRequired=lowest

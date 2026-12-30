@@ -105,8 +105,11 @@ folderleap/
     FolderLeap.Bench/        archivio sintetico
   installer/
     folderleap.iss       installer per utente (Inno Setup)
+  build/
+    package.ps1          crea zip, installer e impronte da un eseguibile pubblicato
+    smoke-test-*.ps1     prove automatiche dell'installer e dell'avvio, per CI
   .github/workflows/
-    ci.yml               test e compilazione a ogni push
+    ci.yml               test, compilazione, pacchetti e prove a ogni push
     release.yml          bozza di rilascio a ogni tag v…
   docs/
     spec.md              questo file
@@ -426,7 +429,7 @@ Obiettivi da verificare, non misure.
 | 3 | Finestra, tray, scorciatoia, impostazioni, apertura in Esplora risorse, copia | **Prima versione usabile: farla provare qui** | **Compilata e avviata su Windows** dal titolare il 30/12/2026 (SDK 10.0.405): funziona, la ricerca è veloce. I controlli di `docs/testing.md` non sono ancora stati riportati uno per uno |
 | 4 | Trascinamento e aggancio Apri/Salva | Tabella di compatibilità compilata; il nome proposto in Salva non cambia mai | Da fare |
 | 5 | Uso recente, precaricamento, cartella di appoggio | Obiettivi della sezione 8 misurati su un PC reale | Da fare |
-| 6 | Distribuzione: installer, firma, aggiornamenti, README | Installazione pulita su un PC senza strumenti di sviluppo | **Iniziata.** Scritti l'installer per utente (Inno Setup) e i flussi di compilazione e rilascio su GitHub, **non ancora eseguiti**: vedi `docs/releasing.md`. Mancano firma del codice e aggiornamenti automatici |
+| 6 | Distribuzione: installer, firma, aggiornamenti, README | Installazione pulita su un PC senza strumenti di sviluppo | **Iniziata.** Scritti l'installer per utente (Inno Setup), lo script che crea i pacchetti e i flussi di compilazione e rilascio su GitHub, con prova automatica dell'installer: **da verificare con la prima esecuzione di CI**, vedi `docs/releasing.md`. Mancano firma del codice e aggiornamenti automatici |
 
 ### Cosa manca alla tappa 3 rispetto alla sezione 6
 Rinviato di proposito, per tenere piccola la parte che non si può provare in automatico:
@@ -458,7 +461,7 @@ dotnet publish src/FolderLeap.App -c Release -r win-x64 --self-contained true `
 - Su Linux e macOS funzionano i primi due comandi e `dotnet build src/FolderLeap.Core`. `dotnet build` sull'intera soluzione fallisce con l'errore `NETSDK1100`, perché comprende il progetto per Windows.
 - Non usare `PublishTrimmed` né `PublishAot`: con WinForms non sono una strada supportata.
 - Il progetto non usa pacchetti NuGet. La pubblicazione `--self-contained` scarica però da nuget.org i componenti di .NET da includere nell'eseguibile: serve la rete.
-- Gli stessi comandi girano su GitHub a ogni push (`.github/workflows/ci.yml`, su Windows), e un tag `v…` prepara la bozza di un rilascio con zip, installer e impronte SHA-256 (`release.yml`). La procedura è in `docs/releasing.md`.
+- Gli stessi comandi girano su GitHub a ogni push (`.github/workflows/ci.yml`, su Windows). Lì `build/package.ps1` crea anche zip, installer e impronte SHA-256, e l'installer viene installato e disinstallato per prova. Un tag `v…` prepara la bozza di un rilascio con gli stessi file, creati dallo stesso script (`release.yml`). La procedura è in `docs/releasing.md`.
 
 **Cosa è stato provato davvero.** Core, test e benchmark sono compilati ed eseguiti su Linux a ogni modifica. Il progetto App è stato scritto su Linux, dove non si può compilare; il titolare lo ha compilato e avviato su Windows il 30/12/2026. I controlli manuali di `docs/testing.md` non sono ancora stati riportati uno per uno: fino ad allora le singole funzioni dell'App vanno considerate non verificate. La scheda Informazioni, l'installer e i flussi su GitHub sono stati scritti dopo quella prova e non sono ancora stati eseguiti.
 
