@@ -1,0 +1,25 @@
+# Build output
+bin/
+obj/
+publish/
+artifacts/
+TestResults/
+BenchmarkDotNet.Artifacts/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# FolderLeap local data: may contain real file and folder names
+config.json
+usage.json
+index-*.bin
+*.log
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
