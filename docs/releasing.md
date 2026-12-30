@@ -2,7 +2,7 @@
 
 Guida breve per chi mantiene il progetto. Una versione nasce da un tag: GitHub compila, prepara i file e crea una **bozza** di rilascio. Niente diventa pubblico finché la bozza non viene controllata e pubblicata a mano.
 
-> Stato al 30/12/2026: la versione 0.1.0 è stata creata **a mano**, sul PC del titolare, perché quel giorno le esecuzioni di GitHub Actions restavano in coda. `build/package.ps1` e `installer/folderleap.iss` hanno quindi funzionato su Windows 11. I flussi di lavoro (`.github/workflows/`) e le due prove automatiche `smoke-test-*.ps1` non sono invece mai stati eseguiti: finché CI non è verde, vanno considerati non provati. Per rifare a mano una versione: "Compilare l'installer a mano", in fondo.
+> Stato al 30/12/2026: la versione 0.1.0 è stata creata **a mano**, sul PC del titolare, perché quel giorno le esecuzioni di GitHub Actions restavano in coda. `build/package.ps1` e `installer/folderleap.iss` hanno quindi funzionato su Windows 11, e l'installazione con il setup è stata provata sullo stesso PC. I flussi di lavoro (`.github/workflows/`) e le due prove automatiche `smoke-test-*.ps1` non sono invece mai stati eseguiti: finché CI non è verde, vanno considerati non provati. Per rifare a mano una versione: "Compilare l'installer a mano", in fondo.
 
 ## Cosa succede da solo
 
