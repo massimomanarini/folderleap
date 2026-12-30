@@ -31,7 +31,7 @@
     <value>Esci</value>
   </data>
   <data name="Search.Hint" xml:space="preserve">
-    <value>Invio: vai   →: contenuto   Ctrl+Invio: Esplora risorse   Ctrl+C: copia   Ctrl+Maiusc+C: copia percorso   F5: aggiorna   Esc</value>
+    <value>Invio: vai   →: contenuto   Ctrl+Invio: Esplora risorse   Ctrl+C: copia   Ctrl+Maiusc+C: copia percorso   Trascina: copia in un programma   Esc</value>
   </data>
   <data name="Search.HintContent" xml:space="preserve">
     <value>←: torna ai risultati   Invio: vai   Ctrl+C: copia   Esc</value>
@@ -213,5 +213,44 @@
     <value>Impossibile aprire questo indirizzo. Forse non c'è un programma impostato per farlo. Lo si può copiare da qui:
 
 {0}</value>
+  </data>
+  <data name="Hint.Dialog.Open.Folder" xml:space="preserve">
+    <value>Invio: vai a questa cartella nella finestra Apri   Ctrl+Invio: Esplora risorse   Esc</value>
+  </data>
+  <data name="Hint.Dialog.Open.File" xml:space="preserve">
+    <value>Invio: scegli questo file nella finestra Apri   Ctrl+Invio: mostra in Esplora risorse   Esc</value>
+  </data>
+  <data name="Hint.Dialog.Save.Folder" xml:space="preserve">
+    <value>Invio: vai a questa cartella nella finestra dei file (il nome del file non cambia)   Ctrl+Invio: Esplora risorse   Esc</value>
+  </data>
+  <data name="Hint.Dialog.Save.File" xml:space="preserve">
+    <value>Invio: vai alla cartella di questo file nella finestra dei file (il nome del file non cambia)   Ctrl+Invio: mostra in Esplora risorse   Esc</value>
+  </data>
+  <data name="Hint.Dialog.Picker" xml:space="preserve">
+    <value>Invio: copia il percorso della cartella, da incollare nella finestra con Ctrl+V   Ctrl+Invio: Esplora risorse   Esc</value>
+  </data>
+  <data name="Dialog.Copied" xml:space="preserve">
+    <value>La finestra dei file non ha accettato il percorso. È stato copiato: incollarlo nella casella del nome con Ctrl+V.</value>
+  </data>
+  <data name="Dialog.CannotReach" xml:space="preserve">
+    <value>La finestra dei file non è raggiungibile: è stata chiusa, è occupata, oppure il suo programma gira come amministratore. Il percorso è stato copiato: incollarlo con Ctrl+V.</value>
+  </data>
+  <data name="Dialog.ShowsMessage" xml:space="preserve">
+    <value>La finestra dei file ha risposto con un suo messaggio. Il percorso è stato copiato, nel caso serva.</value>
+  </data>
+  <data name="Dialog.NameNotRestored" xml:space="preserve">
+    <value>Controllare il nome del file prima di salvare: FolderLeap ha cambiato cartella ma non è riuscito a rimettere la casella del nome com'era.</value>
+  </data>
+  <data name="Dialog.Closed" xml:space="preserve">
+    <value>La finestra dei file si è chiusa quando doveva solo cambiare cartella. Controllare che cosa è successo prima di proseguire.</value>
+  </data>
+  <data name="Dialog.Picker.Copied" xml:space="preserve">
+    <value>Percorso della cartella copiato: incollarlo nella finestra con Ctrl+V.</value>
+  </data>
+  <data name="Warn.CloudShortcut" xml:space="preserve">
+    <value>I documenti Google su questo PC sono solo collegamenti: allegandone o copiandone uno si passa il collegamento, non il documento.</value>
+  </data>
+  <data name="Search.CopiedMany" xml:space="preserve">
+    <value>{0} elementi copiati</value>
   </data>
 </root>

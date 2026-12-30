@@ -31,7 +31,7 @@
     <value>Exit</value>
   </data>
   <data name="Search.Hint" xml:space="preserve">
-    <value>Enter: go   →: content   Ctrl+Enter: Explorer   Ctrl+C: copy   Ctrl+Shift+C: copy path   F5: refresh   Esc</value>
+    <value>Enter: go   →: content   Ctrl+Enter: Explorer   Ctrl+C: copy   Ctrl+Shift+C: copy path   Drag: copy into a program   Esc</value>
   </data>
   <data name="Search.HintContent" xml:space="preserve">
     <value>←: back to results   Enter: go   Ctrl+C: copy   Esc</value>
@@ -213,5 +213,44 @@
     <value>Cannot open this address. It may be that no program is set up for it. You can copy it from here:
 
 {0}</value>
+  </data>
+  <data name="Hint.Dialog.Open.Folder" xml:space="preserve">
+    <value>Enter: go to this folder in the Open window   Ctrl+Enter: Explorer   Esc</value>
+  </data>
+  <data name="Hint.Dialog.Open.File" xml:space="preserve">
+    <value>Enter: choose this file in the Open window   Ctrl+Enter: show in Explorer   Esc</value>
+  </data>
+  <data name="Hint.Dialog.Save.Folder" xml:space="preserve">
+    <value>Enter: go to this folder in the file window (the file name is not changed)   Ctrl+Enter: Explorer   Esc</value>
+  </data>
+  <data name="Hint.Dialog.Save.File" xml:space="preserve">
+    <value>Enter: go to the folder of this file in the file window (the file name is not changed)   Ctrl+Enter: show in Explorer   Esc</value>
+  </data>
+  <data name="Hint.Dialog.Picker" xml:space="preserve">
+    <value>Enter: copy the folder path, to paste into the folder window with Ctrl+V   Ctrl+Enter: Explorer   Esc</value>
+  </data>
+  <data name="Dialog.Copied" xml:space="preserve">
+    <value>The file window did not take the path. It has been copied: paste it into the file name box with Ctrl+V.</value>
+  </data>
+  <data name="Dialog.CannotReach" xml:space="preserve">
+    <value>The file window cannot be reached: it was closed, it is busy, or its program runs as administrator. The path has been copied: paste it with Ctrl+V.</value>
+  </data>
+  <data name="Dialog.ShowsMessage" xml:space="preserve">
+    <value>The file window answered with a message of its own. The path has been copied, in case it is needed.</value>
+  </data>
+  <data name="Dialog.NameNotRestored" xml:space="preserve">
+    <value>Check the file name before saving: FolderLeap changed folder but could not put the name box back as it was.</value>
+  </data>
+  <data name="Dialog.Closed" xml:space="preserve">
+    <value>The file window closed when it should only have changed folder. Check what happened before going on.</value>
+  </data>
+  <data name="Dialog.Picker.Copied" xml:space="preserve">
+    <value>Folder path copied: paste it into the folder window with Ctrl+V.</value>
+  </data>
+  <data name="Warn.CloudShortcut" xml:space="preserve">
+    <value>Google documents are only links on this PC: attaching or copying one passes on the link, not the document.</value>
+  </data>
+  <data name="Search.CopiedMany" xml:space="preserve">
+    <value>{0} items copied</value>
   </data>
 </root>
