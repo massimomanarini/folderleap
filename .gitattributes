@@ -1,0 +1,4 @@
+# Inno Setup scripts are Windows text files: CRLF in the working tree on every platform.
+*.iss text eol=crlf
+*.ico binary
+*.png binary
