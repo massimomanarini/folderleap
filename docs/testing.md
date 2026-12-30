@@ -52,7 +52,7 @@ dotnet run -c Release --project tests/FolderLeap.Core.Tests
 **Atteso:** una riga `PASS` per ogni test e in fondo qualcosa come
 
 ```
-156 passed, 0 failed, 1 skipped, 6.5 s
+162 passed, 0 failed, 1 skipped, 6.8 s
 ```
 
 - Conta `0 failed`. Con un test fallito compare `FAIL`, il motivo, e in fondo l'elenco `FAILED: ...`.
@@ -238,13 +238,26 @@ Le finestre Apri sono state provate su Windows 11; per le finestre Salva oggi il
 dotnet run -c Release --project tools/FolderLeap.DialogCheck
 ```
 
-Apre da sola alcune finestre Apri, Salva e di scelta cartella, le pilota con lo stesso codice del programma e le richiude; non toccare mouse e tastiera per mezzo minuto. **Atteso:** in fondo `0 failed`. Copiare tutto l'output, anche se va bene: contiene la struttura delle finestre, che serve a correggere il riconoscimento. Eventuali `WARNING` riguardano le finestre di vecchio tipo e non sono errori.
+**Non toccare mouse e tastiera per circa tre minuti**, finché non compare il riepilogo: la prova apre e chiude da sola una trentina di finestre, e alcune varianti usano tasti simulati che finirebbero nella finestra sbagliata. Tutto avviene in una cartella temporanea che viene cancellata alla fine; nulla viene salvato.
 
-Se una finestra di un programma non viene riconosciuta, questo comando la descrive (solo classi e numeri, nessun titolo e nessun nome di file): avviarlo, portare in primo piano la finestra entro 5 secondi, copiare l'output.
+Fa tre cose:
+1. **Finestra Apri**, con la via che il programma usa oggi. Deve passare.
+2. **Finestra Salva con la vecchia via** (cartella nella casella del nome e conferma), che il 30/12/2026 ha confermato il salvataggio. Serve solo a vedere che cosa riceve il programma: quale file, in quale cartella.
+3. **Finestra Salva attraverso la barra dell'indirizzo**: ogni combinazione di "attivare la barra" e "premere Invio" su una finestra nuova, con il nome proposto che esiste già nella cartella di arrivo.
+
+**Che cosa copiare:** tutto ciò che viene dopo la riga `SUMMARY (copy from here)`. È una tabella corta, una riga per combinazione, con `GOOD` dove la finestra si è spostata, è rimasta aperta, ha tenuto il nome, non ha mostrato messaggi e il programma ha ricevuto "Cancel". Da quella tabella si decide quale via usare nel programma.
+
+Opzioni:
 
 ```powershell
-dotnet run -c Release --project tools/FolderLeap.DialogCheck -- --watch
+dotnet run -c Release --project tools/FolderLeap.DialogCheck -- --all         # anche finestre di vecchio tipo e scelta cartella
+dotnet run -c Release --project tools/FolderLeap.DialogCheck -- --structure   # stampa anche la struttura di ogni finestra
+dotnet run -c Release --project tools/FolderLeap.DialogCheck -- --watch       # descrive la finestra in primo piano tra 5 secondi
 ```
+
+`--watch` serve quando la finestra di un programma non viene riconosciuta: stampa solo classi e numeri, nessun titolo e nessun nome di file.
+
+**Fino a nuova indicazione, nelle finestre Salva il programma non si sposta da solo**: Invio copia il percorso e la riga in basso dice di incollarlo nella barra dell'indirizzo. I controlli 43-45c qui sotto descrivono l'obiettivo e vanno rifatti quando la via della barra dell'indirizzo sarà attivata; oggi l'atteso, in una finestra Salva, è: percorso copiato, finestra non toccata, nome identico.
 
 ### 7.2 Blocco note (il caso base)
 

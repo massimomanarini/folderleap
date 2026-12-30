@@ -644,6 +644,128 @@ public static class DialogTests
         });
     }
 
+    /// <summary>A dialog with an address bar, for the route that never touches the name box.</summary>
+    sealed class FakeAddressDialog : IAddressBarChannel
+    {
+        public string Name = "Proposto.docx", CurrentFolder = @"C:\Start", AddressBox = "";
+        public bool Reachable = true, ActivationWorks = true, BoxAppears = true, WritesAccepted = true, EnterAllowed = true;
+        public bool EnterNavigates = true, ClosesOnEnter, MessageOnEnter, ChangesNameOnNavigate;
+        public int BoxAppearsAfter;
+        public readonly List<string> Events = [];
+        bool _exists = true, _enabled = true, _editing;
+        int _waitedSinceActivate;
+
+        public bool Exists => _exists;
+        public bool Enabled => _enabled;
+        public string? ReadName() => Reachable && _exists ? Name : null;
+        public string? ReadAddress() => Reachable && _exists ? "Indirizzo: " + CurrentFolder : null;
+
+        public bool Activate()
+        {
+            Events.Add("activate");
+            if (!ActivationWorks) return false;
+            _editing = BoxAppears;
+            _waitedSinceActivate = 0;
+            return true;
+        }
+
+        public bool AddressBoxReady() => _exists && _editing && _waitedSinceActivate >= BoxAppearsAfter;
+        public string? ReadAddressBox() => AddressBoxReady() ? AddressBox : null;
+
+        public bool WriteAddressBox(string text)
+        {
+            Events.Add("write " + text);
+            if (!AddressBoxReady() || !WritesAccepted) return false;
+            AddressBox = text;
+            return true;
+        }
+
+        public bool PressEnterInAddressBox()
+        {
+            if (!EnterAllowed || !AddressBoxReady()) { Events.Add("enter refused"); return false; }
+            Events.Add("enter");
+            if (ClosesOnEnter) { _exists = false; return true; }
+            if (MessageOnEnter) { _enabled = false; return true; }
+            if (EnterNavigates)
+            {
+                CurrentFolder = AddressBox;
+                _editing = false;
+                if (ChangesNameOnNavigate) Name = "";
+            }
+            return true;
+        }
+
+        public void CancelAddressBox()
+        {
+            Events.Add("cancel");
+            _editing = false;
+        }
+
+        public void Wait(int milliseconds) => _waitedSinceActivate += milliseconds;
+    }
+
+    public static void RegisterAddressBar(TestRunner runner)
+    {
+        runner.Group("File dialogs: moving through the address bar");
+
+        runner.Test("the dialog moves; the name box is never part of it", () =>
+        {
+            var dialog = new FakeAddressDialog { BoxAppearsAfter = 300 };
+            var result = AddressBarOperator.Run(dialog, @"C:\Archivio\Rossi");
+            Check.Equal(DialogOutcome.Navigated, result.Outcome);
+            Check.Equal(@"C:\Archivio\Rossi", dialog.CurrentFolder);
+            Check.Equal("Proposto.docx", dialog.Name);
+            Check.Sequence(["activate", @"write C:\Archivio\Rossi", "enter"], dialog.Events);
+        });
+
+        runner.Test("already in the folder: nothing at all is done", () =>
+        {
+            var dialog = new FakeAddressDialog { CurrentFolder = @"c:\archivio\ROSSI" };
+            Check.Equal(DialogOutcome.Navigated, AddressBarOperator.Run(dialog, @"C:\Archivio\Rossi").Outcome);
+            Check.Equal(0, dialog.Events.Count);
+        });
+
+        runner.Test("every way it can fail leaves the dialog where it was, with its name", () =>
+        {
+            (string What, FakeAddressDialog Dialog, DialogOutcome Expected, string[] Events)[] cases =
+            [
+                ("out of reach", new FakeAddressDialog { Reachable = false }, DialogOutcome.CannotReach, []),
+                ("activation not possible", new FakeAddressDialog { ActivationWorks = false }, DialogOutcome.NotAccepted, ["activate"]),
+                ("the text box never appears", new FakeAddressDialog { BoxAppears = false }, DialogOutcome.NotAccepted, ["activate"]),
+                ("the text is refused", new FakeAddressDialog { WritesAccepted = false }, DialogOutcome.NotAccepted, ["activate", @"write C:\a", "cancel"]),
+                ("Enter is not safe to press", new FakeAddressDialog { EnterAllowed = false }, DialogOutcome.NotAccepted, ["activate", @"write C:\a", "enter refused", "cancel"]),
+                ("Enter does nothing", new FakeAddressDialog { EnterNavigates = false }, DialogOutcome.NotAccepted, ["activate", @"write C:\a", "enter", "cancel"]),
+            ];
+            foreach (var (what, dialog, expected, events) in cases)
+            {
+                var result = AddressBarOperator.Run(dialog, @"C:\a");
+                Check.Equal(expected, result.Outcome, what);
+                Check.True(!result.Succeeded, what + ": not a success");
+                Check.Sequence(events, dialog.Events, what + ": what was done");
+                Check.Equal(@"C:\Start", dialog.CurrentFolder, what + ": folder");
+                Check.Equal("Proposto.docx", dialog.Name, what + ": name");
+                Check.True(dialog.Exists, what + ": still open");
+            }
+        });
+
+        runner.Test("a close, a message, or a changed name are reported as such", () =>
+        {
+            Check.Equal(DialogOutcome.ClosedUnexpectedly, AddressBarOperator.Run(new FakeAddressDialog { ClosesOnEnter = true }, @"C:\a").Outcome);
+            Check.Equal(DialogOutcome.DialogShowsMessage, AddressBarOperator.Run(new FakeAddressDialog { MessageOnEnter = true }, @"C:\a").Outcome);
+            var renamed = new FakeAddressDialog { ChangesNameOnNavigate = true };
+            Check.Equal(DialogOutcome.NameNotRestored, AddressBarOperator.Run(renamed, @"C:\a").Outcome, "the dialog changed its own name box");
+            Check.Equal(1, renamed.Events.Count(e => e.StartsWith("write", StringComparison.Ordinal)), "and FolderLeap did not write it back");
+        });
+
+        runner.Test("unsafe paths are refused before anything is done", () =>
+        {
+            var dialog = new FakeAddressDialog();
+            Check.Throws<ArgumentException>(() => AddressBarOperator.Run(dialog, @"C:\a\*.pdf"), "wildcard");
+            Check.Throws<ArgumentException>(() => AddressBarOperator.Run(dialog, "relative"), "relative");
+            Check.Equal(0, dialog.Events.Count);
+        });
+    }
+
     static string Summary(Dictionary<DialogOutcome, int> outcomes) =>
         string.Join(", ", outcomes.OrderBy(p => p.Key).Select(p => $"{p.Key} {p.Value}"));
 

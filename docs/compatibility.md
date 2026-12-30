@@ -16,7 +16,23 @@ Sistema su cui il programma è stato avviato finora: Windows 11. **Windows 10 no
 | Dove | Data | Esito | Note |
 |---|---|---|---|
 | GitHub Actions, `windows-latest` | | | |
-| PC del titolare, Windows 11 | | | |
+| PC del titolare, Windows 11 | 30/12/2026 | in parte | Prima versione della prova. Dettaglio qui sotto |
+
+Dettaglio della prova del 30/12/2026 (finestre aperte dalla prova stessa, non da programmi reali):
+
+| Finestra | Via | Esito | Note |
+|---|---|---|---|
+| Apri, di nuovo tipo | Casella del nome + conferma | ok | Riconosciuta come Apri; cartella cambiata e verificata sulla barra dell'indirizzo; casella com'era; file scelto, e il programma ha ricevuto esattamente quel file |
+| Apri, di vecchio tipo | Casella del nome + conferma | ok | Riconosciuta come incerta; cartella cambiata; finestra aperta; casella com'era |
+| Salva, di vecchio tipo | Casella del nome + conferma | ok | Riconosciuta come incerta; cartella cambiata; finestra aperta; nome com'era; chiusa con Annulla |
+| **Salva, di nuovo tipo, da spostare** | Casella del nome + conferma | **no: salvataggio confermato** | La finestra si è chiusa con OK in tutti e tre i casi provati, anche con un nome già esistente nella cartella di arrivo e senza domanda di sovrascrittura. Via abbandonata |
+| Salva, di nuovo tipo, già nella cartella voluta | Nessuna azione | ok | Nulla toccato, finestra aperta, nessun messaggio |
+| Scelta cartella | – | ok | Riconosciuta come scelta cartella |
+| Salva, di nuovo tipo | Barra dell'indirizzo | | Da provare: 18 combinazioni nella seconda versione della prova |
+
+Nota di lettura: nella prima versione alcuni controlli sul nome risultavano falliti solo perché Windows nascondeva le estensioni ("Proposed name" invece di "Proposed name.txt"). Erano falsi allarmi; la prova ora confronta con il testo letto all'inizio.
+
+In seguito a questa prova, **nelle finestre Salva e in quelle incerte il programma non agisce**: copia il percorso.
 
 ## 2. Finestre Apri
 

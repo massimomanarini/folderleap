@@ -81,19 +81,15 @@ internal static class FileDialogs
 /// </summary>
 internal sealed class Win32DialogChannel(IntPtr dialog, IntPtr nameBox, IntPtr confirmButton, IntPtr addressBar) : IDialogChannel
 {
-    const uint ReadTimeoutMilliseconds = 700;
-    const uint WriteTimeoutMilliseconds = 1500;
-    const int MaxTextLength = 32767;
-
     public bool Exists => NativeMethods.IsWindow(dialog);
 
     public bool Enabled => NativeMethods.IsWindowEnabled(dialog);
 
-    public string? ReadName() => nameBox == IntPtr.Zero ? null : ReadText(nameBox);
+    public string? ReadName() => nameBox == IntPtr.Zero ? null : WindowText.Read(nameBox);
 
-    public bool WriteName(string text) => nameBox != IntPtr.Zero && WriteText(nameBox, text);
+    public bool WriteName(string text) => nameBox != IntPtr.Zero && WindowText.Write(nameBox, text);
 
-    public string? ReadAddress() => addressBar == IntPtr.Zero ? null : ReadText(addressBar);
+    public string? ReadAddress() => addressBar == IntPtr.Zero ? null : WindowText.Read(addressBar);
 
     /// <summary>
     /// Tells the dialog that its own confirm button was pressed, and waits for the dialog to finish handling it.
@@ -121,8 +117,16 @@ internal sealed class Win32DialogChannel(IntPtr dialog, IntPtr nameBox, IntPtr c
     }
 
     public void Wait(int milliseconds) => Thread.Sleep(milliseconds);
+}
 
-    static string? ReadText(IntPtr window)
+/// <summary>Reads and writes the text of another program's control, with a time limit on every call.</summary>
+internal static class WindowText
+{
+    const uint ReadTimeoutMilliseconds = 700;
+    const uint WriteTimeoutMilliseconds = 1500;
+    const int MaxTextLength = 32767;
+
+    public static string? Read(IntPtr window)
     {
         if (NativeMethods.SendMessageTimeout(window, NativeMethods.WM_GETTEXTLENGTH, IntPtr.Zero, IntPtr.Zero,
                 NativeMethods.SMTO_ABORTIFHUNG, ReadTimeoutMilliseconds, out IntPtr lengthResult) == IntPtr.Zero)
@@ -148,7 +152,7 @@ internal sealed class Win32DialogChannel(IntPtr dialog, IntPtr nameBox, IntPtr c
         }
     }
 
-    static bool WriteText(IntPtr window, string text)
+    public static bool Write(IntPtr window, string text)
     {
         IntPtr buffer = Marshal.StringToHGlobalUni(text);
         try

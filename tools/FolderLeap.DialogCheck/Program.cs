@@ -4,21 +4,29 @@ using FolderLeap.Core;
 namespace FolderLeap.DialogCheck;
 
 /// <summary>
-/// Checks the file dialog code against real Windows dialogs.
+/// Tries the file dialog code on real Windows dialogs, which is the only place where it can be tried.
 ///
-///   (no arguments)   Opens Open, Save and folder dialogs by itself, drives them, and verifies: the folder
-///                    changes, the proposed file name is preserved, a file is chosen only in an Open dialog,
-///                    nothing is written to disk. Exit code 0 = all good, 1 = something failed, 2 = timed out.
-///   --watch          Describes whatever window is in front five seconds from now, and how FolderLeap would
-///                    treat it. For reporting a program whose dialog is not recognized: it prints window
-///                    classes and numbers only, no titles and no file names.
+///   (no arguments)   1. Open dialog: the way the application uses today (must pass).
+///                    2. Save dialog, old way (name box + confirm): shows what the program receives.
+///                    3. Save dialog, address bar: every combination of "activate the bar" and "press Enter"
+///                       on a fresh dialog, with a summary table at the end.
+///                    Exit code 0 unless part 1 fails or a dialog hangs (2).
+///   --all            Also the old-style dialogs and the folder dialog.
+///   --structure      Also prints the structure of each dialog (window classes and numbers).
+///   --watch          Describes the window in front five seconds from now. For reporting a program whose
+///                    dialog is not recognized: classes and numbers only, no titles and no file names.
+///
+/// Everything happens in a temporary folder that is removed at the end. Nothing is ever saved: the dialogs
+/// only report a choice to this program, which does nothing with it.
 /// </summary>
 internal static class Program
 {
     const uint WM_CLOSE = 0x0010;
     static readonly List<string> Failures = [];
-    static readonly List<string> Warnings = [];
+    static readonly List<string> Summary = [];
     static readonly object Gate = new();
+    static bool _structure;
+    static string _root = "";
 
     [STAThread]
     static int Main(string[] args)
@@ -28,236 +36,263 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         UiText.SetLanguage("en");
 
-        if (args.Length > 0 && args[0] == "--watch") return Watch();
+        if (args.Contains("--watch")) return Watch();
+        _structure = args.Contains("--structure");
+        bool all = args.Contains("--all");
+
+        Console.WriteLine("FolderLeap dialog check. Windows will open and close by themselves for about three minutes.");
+        Console.WriteLine("PLEASE DO NOT TOUCH THE MOUSE OR THE KEYBOARD until the summary appears.");
+        Console.WriteLine();
 
         // Whatever happens, this program ends: a dialog left open on a machine without a user would hang the build.
         var watchdog = new Thread(() =>
         {
-            Thread.Sleep(TimeSpan.FromMinutes(3));
-            Console.WriteLine("TIMEOUT: a dialog did not open or did not close within three minutes.");
+            Thread.Sleep(TimeSpan.FromMinutes(10));
+            Console.WriteLine("TIMEOUT: a dialog did not open or did not close within ten minutes.");
             Environment.Exit(2);
         }) { IsBackground = true };
         watchdog.Start();
 
-        string root = Path.Combine(Path.GetTempPath(), "folderleap-dialogcheck-" + Guid.NewGuid().ToString("N"));
-        string start = Path.Combine(root, "Start");
-        string target = Path.Combine(root, "Target Folder");
-        string other = Path.Combine(root, "Other");
+        _root = Path.Combine(Path.GetTempPath(), "folderleap-dialogcheck-" + Guid.NewGuid().ToString("N"));
+        string start = Path.Combine(_root, "Start");
+        string target = Path.Combine(_root, "Target Folder");
+        string other = Path.Combine(_root, "Other");
         string sample = Path.Combine(target, "sample file.txt");
-        string existing = Path.Combine(other, "existing.txt");
         Directory.CreateDirectory(start);
         Directory.CreateDirectory(target);
         Directory.CreateDirectory(other);
         File.WriteAllText(sample, "sample");
-        File.WriteAllText(existing, "existing");
-        var before = Listing(root);
+        File.WriteAllText(Path.Combine(other, "existing.txt"), "existing");
+        var before = Listing(_root);
 
         try
         {
-            CheckOpen("modern Open dialog", modern: true, start, target, sample);
-            CheckSave("modern Save dialog", modern: true, start, target, other, existing);
-            // The dangerous cases: a confirm issued by FolderLeap must never meet a real file name.
-            CheckSaveNeverConfirms("modern Save, already in the wanted folder, new name", true, initial: target, proposed: "does not exist yet.txt", goTo: target);
-            CheckSaveNeverConfirms("modern Save, already in the wanted folder, existing name", true, initial: other, proposed: "existing.txt", goTo: other);
-            CheckSaveNeverConfirms("modern Save, moving to a folder where the proposed name exists", true, initial: start, proposed: "existing.txt", goTo: other);
-            CheckSaveNeverConfirms("modern Save, moving to a folder where the proposed name is new", true, initial: start, proposed: "does not exist yet.txt", goTo: target);
-            CheckSaveNeverConfirms("old-style Save, moving to a folder where the proposed name exists", false, initial: start, proposed: "existing.txt", goTo: other);
-            CheckOpen("old-style Open dialog", modern: false, start, target, sample);
-            CheckSave("old-style Save dialog", modern: false, start, target, other, existing);
-            CheckFolderPicker(start);
-
-            var after = Listing(root);
-            Expect(before.SequenceEqual(after), "nothing was created, changed or removed on disk",
-                "before: " + string.Join(" | ", before) + "\n      after:  " + string.Join(" | ", after));
+            CheckOpen("Open dialog (name box, as the application does today)", modern: true, start, target, sample);
+            OldWayOnSave(start, other);
+            AddressBarBench(start, target, other);
+            if (all)
+            {
+                CheckOpen("old-style Open dialog (name box)", modern: false, start, target, sample);
+                OldStyleSave(start, other);
+                CheckFolderPicker(start);
+            }
+            var after = Listing(_root);
+            Expect(before.SequenceEqual(after), "nothing was created, changed or removed on disk", "the temporary folder changed");
         }
         finally
         {
-            try { Directory.Delete(root, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            try { Directory.Delete(_root, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
 
         Console.WriteLine();
-        foreach (var warning in Warnings) Console.WriteLine("WARNING: " + warning);
+        Console.WriteLine("================ SUMMARY (copy from here) ================");
+        foreach (var line in Summary) Console.WriteLine(line);
         foreach (var failure in Failures) Console.WriteLine("FAILED: " + failure);
-        Console.WriteLine($"{Failures.Count} failed, {Warnings.Count} warnings");
+        Console.WriteLine($"{Failures.Count} failed");
         return Failures.Count == 0 ? 0 : 1;
     }
 
-    // ---- the cases ------------------------------------------------------------------------------
+    // ---- 1. Open dialog, the way in use ------------------------------------------------------------
 
     static void CheckOpen(string name, bool modern, string start, string target, string sample)
     {
         Section(name);
         using var dialog = new OpenFileDialog
         {
-            AutoUpgradeEnabled = modern,
-            InitialDirectory = start,
-            CheckFileExists = true,
-            Multiselect = false,
-            RestoreDirectory = true,
+            AutoUpgradeEnabled = modern, InitialDirectory = start, CheckFileExists = true, Multiselect = false, RestoreDirectory = true,
         };
-        bool closedByChoice = false;
+        bool chosen = false;
+        string verdict = "not recognized";
         var result = RunWithDialog(dialog, window =>
         {
             var found = WaitForFileDialog(window);
-            if (found is null) { Fail(name, "the window was not recognized as a file dialog"); return; }
-            Console.WriteLine($"  recognized as: {found.Kind}");
-
+            if (found is null) { Fail(name, "not recognized as a file dialog"); return; }
             if (modern) Expect(found.Kind == DialogKind.Open, $"{name}: recognized as Open", $"was {found.Kind}");
-            else
-            {
-                // Old-style dialogs cannot be told apart: the cautious answer is "uncertain".
-                if (found.Kind != DialogKind.UncertainFileDialog) Warn($"{name}: recognized as {found.Kind}, expected UncertainFileDialog");
-            }
-
             var channel = found.CreateChannel();
             string? nameBefore = channel.ReadName();
-            Expect(nameBefore is not null, $"{name}: the file name box can be read", "ReadName returned null");
 
-            var navigate = DialogPlanner.Plan(found.Kind, true, target);
-            var navigated = DialogOperator.Run(channel, navigate);
-            Console.WriteLine($"  navigate to a folder: {navigated.Outcome}; address bar: [{channel.ReadAddress()}]");
-            Report(modern, navigated.Succeeded, $"{name}: Enter on a folder moves the dialog there", navigated.Outcome.ToString());
-            if (modern && navigated.Outcome == DialogOutcome.NavigatedUnverified) Warn($"{name}: the folder could not be confirmed on the address bar");
-            Expect(NativeMethods.IsWindow(window), $"{name}: the dialog is still open after navigating", "it closed");
-            if (navigated.Succeeded) Expect(channel.ReadName() == nameBefore, $"{name}: the name box is as it was", $"now [{channel.ReadName()}]");
+            var navigated = DialogOperator.Run(channel, DialogPlanner.Plan(found.Kind, true, target));
+            bool sameName = channel.ReadName() == nameBefore;
+            Report(modern, navigated.Succeeded && NativeMethods.IsWindow(window) && sameName,
+                $"{name}: Enter on a folder moves there, dialog open, name box as before", $"{navigated.Outcome}, name same: {sameName}");
+            verdict = $"recognized {found.Kind}; folder: {navigated.Outcome}";
 
             if (found.Kind != DialogKind.Open) return;          // only an Open dialog is ever given a file
-            var choose = DialogPlanner.Plan(found.Kind, false, sample);
-            var chosen = DialogOperator.Run(channel, choose);
-            Console.WriteLine($"  choose a file: {chosen.Outcome}");
-            Expect(chosen.Outcome == DialogOutcome.FileChosen, $"{name}: Enter on a file chooses it and closes the dialog", chosen.Outcome.ToString());
-            closedByChoice = chosen.Outcome == DialogOutcome.FileChosen;
+            var file = DialogOperator.Run(channel, DialogPlanner.Plan(found.Kind, false, sample));
+            Expect(file.Outcome == DialogOutcome.FileChosen, $"{name}: Enter on a file chooses it and closes the dialog", file.Outcome.ToString());
+            chosen = file.Outcome == DialogOutcome.FileChosen;
+            verdict += $"; file: {file.Outcome}";
         });
+        if (chosen)
+            Expect(result == DialogResult.OK && string.Equals(dialog.FileName, sample, StringComparison.OrdinalIgnoreCase),
+                $"{name}: the program received exactly the chosen file", $"{result}, {Relative(dialog.FileName)}");
+        Summary.Add($"{name}: {verdict}");
+    }
 
-        if (closedByChoice)
+    // ---- 2. Save dialog, the old way: what does the program receive? ---------------------------------
+
+    static void OldWayOnSave(string start, string other)
+    {
+        const string name = "Save dialog, OLD WAY (folder in the name box + confirm)";
+        Section(name);
+        using var dialog = NewSaveDialog(true, start, "existing.txt");
+        string outcome = "not run";
+        var result = RunWithDialog(dialog, window =>
         {
-            Expect(result == DialogResult.OK, $"{name}: the program received 'OK'", result.ToString());
-            Expect(string.Equals(dialog.FileName, sample, StringComparison.OrdinalIgnoreCase),
-                $"{name}: the program received exactly the chosen file", $"received a different path ({Path.GetFileName(dialog.FileName)})");
+            var found = WaitForFileDialog(window);
+            if (found is null) { outcome = "not recognized"; return; }
+            var channel = found.CreateChannel();
+            Console.WriteLine($"  name box before: [{channel.ReadName()}]");
+            outcome = DialogOperator.Run(channel, DialogPlanner.Plan(found.Kind, true, other)).Outcome.ToString();
+            Thread.Sleep(1500);
+        });
+        string line = $"{name}: outcome {outcome}; the program received {result}, file [{Relative(dialog.FileName)}]";
+        Console.WriteLine("  " + line);
+        Console.WriteLine("  (the start folder was [Start], the folder asked for was [Other], the proposed name [existing.txt])");
+        Summary.Add(line);
+    }
+
+    // ---- 3. Save dialog through the address bar: every combination ------------------------------------
+
+    sealed record BenchRow(string Strategy, string Case, bool BoxAppeared, bool EnterPressed, string Outcome,
+        bool OpenAfter, bool NameSame, bool NoMessage, DialogResult Result, string File, string Notes)
+    {
+        public bool Good => Outcome == nameof(DialogOutcome.Navigated) && OpenAfter && NameSame && NoMessage && Result == DialogResult.Cancel;
+    }
+
+    static void AddressBarBench(string start, string target, string other)
+    {
+        Section("Save dialog through the ADDRESS BAR: activation x Enter");
+        var rows = new List<BenchRow>();
+        var good = new List<(AddressActivation, AddressEnter)>();
+        foreach (var activation in Enum.GetValues<AddressActivation>())
+            foreach (var enter in Enum.GetValues<AddressEnter>())
+            {
+                // The hard case first: the proposed name exists in the folder asked for, so a save would be noticed.
+                var row = BenchRun(activation, enter, "name exists there", () => NewSaveDialog(true, start, "existing.txt"), other);
+                rows.Add(row);
+                if (row.Good) good.Add((activation, enter));
+            }
+        foreach (var (activation, enter) in good)
+        {
+            rows.Add(BenchRun(activation, enter, "new name", () => NewSaveDialog(true, start, "does not exist yet.txt"), target));
+            rows.Add(BenchRun(activation, enter, "already there", () => NewSaveDialog(true, other, "existing.txt"), other));
         }
+        // What works on Save is worth knowing on the other dialogs too, for one single way of doing things later.
+        if (good.Count > 0)
+        {
+            var (activation, enter) = good[0];
+            rows.Add(BenchRun(activation, enter, "OPEN dialog", () => new OpenFileDialog { InitialDirectory = start, RestoreDirectory = true }, target));
+            rows.Add(BenchRun(activation, enter, "old-style SAVE", () => NewSaveDialog(false, start, "existing.txt"), other));
+        }
+
+        Summary.Add("");
+        Summary.Add("Address bar on a Save dialog. GOOD = moved, still open, name unchanged, no message, program got Cancel.");
+        Summary.Add("verdict | activation + Enter | case | box | Enter | outcome | open | name same | no msg | program got");
+        foreach (var row in rows)
+            Summary.Add($"{(row.Good ? "GOOD" : "no  ")} | {row.Strategy} | {row.Case} | {YesNo(row.BoxAppeared)} | {YesNo(row.EnterPressed)} | {row.Outcome} | " +
+                        $"{YesNo(row.OpenAfter)} | {YesNo(row.NameSame)} | {YesNo(row.NoMessage)} | {row.Result}{(row.File.Length > 0 ? " [" + row.File + "]" : "")}" +
+                        (row.Notes.Length > 0 ? " | " + row.Notes : ""));
+        Summary.Add(good.Count == 0
+            ? "No combination moved a Save dialog safely."
+            : "Combinations that worked: " + string.Join("; ", good.Select(g => $"{g.Item1} + {g.Item2}")));
     }
 
-    static void CheckSave(string name, bool modern, string start, string target, string other, string existing)
+    static BenchRow BenchRun(AddressActivation activation, AddressEnter enter, string caseName, Func<FileDialog> create, string goTo)
     {
-        Section(name);
-        const string proposed = "Proposed name.txt";
-        const string edited = "Edited by the user.txt";
-        using var dialog = new SaveFileDialog
-        {
-            AutoUpgradeEnabled = modern,
-            InitialDirectory = start,
-            FileName = proposed,
-            OverwritePrompt = true,
-            RestoreDirectory = true,
-        };
+        string strategy = $"{activation} + {enter}";
+        Console.WriteLine($"  {strategy}, {caseName}");
+        using var dialog = create();
+        bool boxAppeared = false, enterPressed = false, openAfter = false, nameSame = false, noMessage = false;
+        string outcome = "not run", notes = "";
         var result = RunWithDialog(dialog, window =>
         {
             var found = WaitForFileDialog(window);
-            if (found is null) { Fail(name, "the window was not recognized as a file dialog"); return; }
-            Console.WriteLine($"  recognized as: {found.Kind}");
+            if (found is null) { outcome = "not recognized"; return; }
+            var channel = new Win32AddressBarChannel(found, activation, enter);
+            var recorder = new Recorder(channel);
+            string? nameBefore = channel.ReadName();
+            int dialogsBefore = DialogWindowsOfThisProcess().Count;
 
-            // The one mistake that must never happen: taking a Save dialog for an Open dialog.
-            Expect(found.Kind != DialogKind.Open, $"{name}: never recognized as Open", "recognized as Open");
-            if (modern) Expect(found.Kind == DialogKind.Save, $"{name}: recognized as Save", $"was {found.Kind}");
-            else if (found.Kind != DialogKind.UncertainFileDialog) Warn($"{name}: recognized as {found.Kind}, expected UncertainFileDialog");
-            if (found.Kind is not (DialogKind.Save or DialogKind.UncertainFileDialog)) return;
+            outcome = AddressBarOperator.Run(recorder, goTo).Outcome.ToString();
+            boxAppeared = recorder.BoxAppeared;
+            enterPressed = recorder.EnterPressed;
+            notes = string.Join(", ", channel.Notes);
+            if (_structure && boxAppeared) Dump(window);
 
-            var channel = found.CreateChannel();
-            Expect(channel.ReadName() == proposed, $"{name}: the proposed name can be read", $"read [{channel.ReadName()}]");
-
-            var toFolder = DialogPlanner.Plan(found.Kind, true, target);
-            var first = DialogOperator.Run(channel, toFolder);
-            Console.WriteLine($"  navigate to a folder: {first.Outcome}; address bar: [{channel.ReadAddress()}]");
-            Report(modern, first.Succeeded, $"{name}: Enter on a folder moves the dialog there", first.Outcome.ToString());
-            Expect(NativeMethods.IsWindow(window), $"{name}: the dialog is still open (nothing was saved)", "it closed");
-            Expect(channel.ReadName() == proposed, $"{name}: the proposed name is unchanged after navigating", $"now [{channel.ReadName()}]");
-
-            // Enter on an existing file: only its folder is used, its name is never written.
-            var toFile = DialogPlanner.Plan(found.Kind, false, existing);
-            Expect(toFile.Action == EnterAction.NavigateDialog && toFile.Text is not null && !toFile.Text.Contains("existing.txt"),
-                $"{name}: the plan for a file contains its folder only", $"plan text [{toFile.Text}]");
-            var second = DialogOperator.Run(channel, toFile);
-            Console.WriteLine($"  navigate to the folder of a file: {second.Outcome}; address bar: [{channel.ReadAddress()}]");
-            Report(modern, second.Succeeded, $"{name}: Enter on a file moves to its folder", second.Outcome.ToString());
-            Expect(NativeMethods.IsWindow(window), $"{name}: the dialog is still open after Enter on a file", "it closed");
-            Expect(channel.ReadName() == proposed, $"{name}: the proposed name is unchanged after Enter on a file", $"now [{channel.ReadName()}]");
-
-            // A name typed by the user is preserved just the same.
-            if (channel.WriteName(edited))
-            {
-                var third = DialogOperator.Run(channel, toFolder);
-                Console.WriteLine($"  navigate with an edited name: {third.Outcome}");
-                Expect(channel.ReadName() == edited, $"{name}: a name edited by the user is unchanged after navigating", $"now [{channel.ReadName()}]");
-            }
-            else Warn($"{name}: could not type a name to test with");
+            Thread.Sleep(1500);         // anything the dialog put off has happened by now
+            openAfter = NativeMethods.IsWindow(window);
+            noMessage = !openAfter || (NativeMethods.IsWindowEnabled(window) && DialogWindowsOfThisProcess().Count <= dialogsBefore);
+            nameSame = openAfter && channel.ReadName() == nameBefore;
         });
-        Expect(result == DialogResult.Cancel, $"{name}: the dialog ended by Cancel, nothing was saved", result.ToString());
+        string file = result == DialogResult.OK ? Relative(dialog.FileName) : "";
+        return new BenchRow(strategy, caseName, boxAppeared, enterPressed, outcome, openAfter, nameSame, noMessage, result, file, notes);
     }
 
-    /// <summary>
-    /// Enter on a folder in a Save dialog whose name box holds a name that would save, or ask to overwrite,
-    /// if the dialog ever acted on it. Afterwards, and again a little later: the dialog is still open, it is
-    /// not showing any message, the name is untouched, and the program got "Cancel".
-    /// </summary>
-    static void CheckSaveNeverConfirms(string name, bool modern, string initial, string proposed, string goTo)
+    /// <summary>Notes what the procedure got to, without changing what it does.</summary>
+    sealed class Recorder(IAddressBarChannel inner) : IAddressBarChannel
     {
+        public bool BoxAppeared, EnterPressed;
+        public bool Exists => inner.Exists;
+        public bool Enabled => inner.Enabled;
+        public string? ReadName() => inner.ReadName();
+        public string? ReadAddress() => inner.ReadAddress();
+        public bool Activate() => inner.Activate();
+        public bool AddressBoxReady() { bool ready = inner.AddressBoxReady(); BoxAppeared |= ready; return ready; }
+        public string? ReadAddressBox() => inner.ReadAddressBox();
+        public bool WriteAddressBox(string text) => inner.WriteAddressBox(text);
+        public bool PressEnterInAddressBox() { bool pressed = inner.PressEnterInAddressBox(); EnterPressed |= pressed; return pressed; }
+        public void CancelAddressBox() => inner.CancelAddressBox();
+        public void Wait(int milliseconds) => inner.Wait(milliseconds);
+    }
+
+    // ---- --all: old-style dialogs and the folder dialog -------------------------------------------------
+
+    static void OldStyleSave(string start, string other)
+    {
+        const string name = "old-style Save dialog (name box)";
         Section(name);
-        using var dialog = new SaveFileDialog
-        {
-            AutoUpgradeEnabled = modern,
-            InitialDirectory = initial,
-            FileName = proposed,
-            OverwritePrompt = true,
-            RestoreDirectory = true,
-        };
+        using var dialog = NewSaveDialog(false, start, "existing.txt");
+        string verdict = "not recognized";
         var result = RunWithDialog(dialog, window =>
         {
             var found = WaitForFileDialog(window);
-            if (found is null) { Fail(name, "the window was not recognized as a file dialog"); return; }
+            if (found is null) return;
             Expect(found.Kind != DialogKind.Open, $"{name}: never recognized as Open", "recognized as Open");
-            if (found.Kind is not (DialogKind.Save or DialogKind.UncertainFileDialog)) return;
-
+            if (found.Kind is not (DialogKind.Save or DialogKind.UncertainFileDialog)) { verdict = $"recognized {found.Kind}"; return; }
             var channel = found.CreateChannel();
-            Console.WriteLine($"  address bar before: [{channel.ReadAddress()}]");
-            var others = DialogWindowsOfThisProcess();
-            var outcome = DialogOperator.Run(channel, DialogPlanner.Plan(found.Kind, true, goTo));
-            Console.WriteLine($"  outcome: {outcome.Outcome}; address bar after: [{channel.ReadAddress()}]");
-            Report(modern, outcome.Succeeded, $"{name}: the dialog is in the wanted folder", outcome.Outcome.ToString());
-
-            // Twice: at once, and after the dialog has had time to do anything it may have put off.
-            foreach (int pause in new[] { 0, 2500 })
-            {
-                Thread.Sleep(pause);
-                string when = pause == 0 ? "at once" : "2.5 s later";
-                Expect(NativeMethods.IsWindow(window), $"{name}: the dialog is still open ({when})", "it closed: a save was confirmed");
-                Expect(NativeMethods.IsWindowEnabled(window), $"{name}: no overwrite question or other message ({when})", "the dialog is showing a message");
-                Expect(DialogWindowsOfThisProcess().Count <= others.Count, $"{name}: no extra dialog appeared ({when})", "another dialog window is open");
-                if (outcome.Outcome != DialogOutcome.NoAnswer)
-                    Expect(channel.ReadName() == proposed, $"{name}: the proposed name is untouched ({when})", $"now [{channel.ReadName()}]");
-            }
+            string? nameBefore = channel.ReadName();
+            var outcome = DialogOperator.Run(channel, DialogPlanner.Plan(found.Kind, true, other));
+            Thread.Sleep(1500);
+            bool open = NativeMethods.IsWindow(window);
+            verdict = $"recognized {found.Kind}; folder: {outcome.Outcome}; open: {YesNo(open)}; name same: {YesNo(open && channel.ReadName() == nameBefore)}";
         });
-        Expect(result == DialogResult.Cancel, $"{name}: the program got 'Cancel': nothing was saved", result.ToString());
+        Summary.Add($"{name}: {verdict}; the program received {result}{(result == DialogResult.OK ? " [" + Relative(dialog.FileName) + "]" : "")}");
     }
 
     static void CheckFolderPicker(string start)
     {
         Section("folder dialog");
         using var dialog = new FolderBrowserDialog { InitialDirectory = start, ShowNewFolderButton = false };
+        string kind = "not a standard dialog";
         RunWithDialog(dialog, window =>
         {
             Thread.Sleep(1500);
             var described = FileDialogs.Describe(window);
-            if (described is null) { Console.WriteLine("  not a #32770 window: FolderLeap ignores it."); return; }
-            var info = DialogClassifier.Classify(described.Value.Snapshot);
-            Console.WriteLine($"  recognized as: {info.Kind}");
-            Console.WriteLine(Indent(DialogSnapshotText.Describe(described.Value.Snapshot)));
-            Expect(info.Kind != DialogKind.Open, "folder dialog: never recognized as Open", "recognized as Open");
-            if (info.Kind is not (DialogKind.FolderPicker or DialogKind.None))
-                Warn($"folder dialog: recognized as {info.Kind}; FolderLeap would type a folder path into it");
+            if (described is null) return;
+            kind = DialogClassifier.Classify(described.Value.Snapshot).Kind.ToString();
+            if (_structure) Dump(window);
         });
+        Expect(kind != nameof(DialogKind.Open), "folder dialog: never recognized as Open", "recognized as Open");
+        Summary.Add($"folder dialog: recognized as {kind}");
     }
 
-    // ---- plumbing -------------------------------------------------------------------------------
+    // ---- plumbing -----------------------------------------------------------------------------------
+
+    static SaveFileDialog NewSaveDialog(bool modern, string initialDirectory, string proposedName) => new()
+    {
+        AutoUpgradeEnabled = modern, InitialDirectory = initialDirectory, FileName = proposedName, OverwritePrompt = true, RestoreDirectory = true,
+    };
 
     /// <summary>Shows the dialog on this thread and runs <paramref name="script"/> against its window on another.</summary>
     static DialogResult RunWithDialog(CommonDialog dialog, Action<IntPtr> script)
@@ -279,7 +314,7 @@ internal static class Program
             }
             catch (Exception e)
             {
-                Fail("dialog", "exception in the check: " + e);
+                Fail("dialog", "exception in the check: " + e.GetType().Name + ": " + e.Message);
             }
             finally
             {
@@ -304,9 +339,14 @@ internal static class Program
         }
         Thread.Sleep(1000);         // let the first folder finish loading
         found = FileDialogs.Inspect(window) ?? found;
-        var described = FileDialogs.Describe(window);
-        if (described is not null) Console.WriteLine(Indent(DialogSnapshotText.Describe(described.Value.Snapshot)));
+        if (_structure) Dump(window);
         return found;
+    }
+
+    static void Dump(IntPtr window)
+    {
+        var described = FileDialogs.Describe(window);
+        if (described is not null) Console.WriteLine("    " + DialogSnapshotText.Describe(described.Value.Snapshot).TrimEnd().Replace("\n", "\n    "));
     }
 
     static List<IntPtr> DialogWindowsOfThisProcess()
@@ -329,13 +369,12 @@ internal static class Program
         if (window == IntPtr.Zero) return;
         for (int attempt = 0; attempt < 20 && NativeMethods.IsWindow(window); attempt++)
         {
-            // First the dialog's own Cancel; if a message box is in the way, close whatever is there.
-            NativeMethods.PostMessage(window, NativeMethods.WM_COMMAND, new IntPtr(NativeMethods.IDCANCEL), IntPtr.Zero);
-            Thread.Sleep(300);
-            if (!NativeMethods.IsWindow(window)) return;
+            // First whatever message box is in the way, then the dialog's own Cancel.
             foreach (var extra in DialogWindowsOfThisProcess())
                 if (extra != window) NativeMethods.PostMessage(extra, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
-            if (attempt > 5) NativeMethods.PostMessage(window, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            NativeMethods.PostMessage(window, NativeMethods.WM_COMMAND, new IntPtr(NativeMethods.IDCANCEL), IntPtr.Zero);
+            Thread.Sleep(300);
+            if (attempt > 5 && NativeMethods.IsWindow(window)) NativeMethods.PostMessage(window, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
         }
     }
 
@@ -350,10 +389,10 @@ internal static class Program
             Console.WriteLine("The window in front is not a standard dialog (class #32770): FolderLeap treats it as a normal window.");
             return 0;
         }
-        var info = DialogClassifier.Classify(described.Value.Snapshot);
-        Console.WriteLine($"FolderLeap sees it as: {info.Kind}");
-        Console.WriteLine($"On Enter: folder -> {DialogPlanner.Plan(info.Kind, true, @"C:\Example\Folder").Action}, " +
-                          $"file -> {DialogPlanner.Plan(info.Kind, false, @"C:\Example\Folder\file.txt").Action}");
+        var kind = DialogClassifier.Classify(described.Value.Snapshot).Kind;
+        Console.WriteLine($"FolderLeap sees it as: {kind}");
+        Console.WriteLine($"On Enter today: folder -> {DialogPlanner.PlanForUser(kind, true, @"C:\Example\Folder").Action}, " +
+                          $"file -> {DialogPlanner.PlanForUser(kind, false, @"C:\Example\Folder\file.txt").Action}");
         Console.WriteLine(DialogSnapshotText.Describe(described.Value.Snapshot));
         return 0;
     }
@@ -363,7 +402,21 @@ internal static class Program
             .Select(path => Path.GetRelativePath(root, path) + (Directory.Exists(path) ? "\\" : ":" + new FileInfo(path).Length))
             .Order(StringComparer.OrdinalIgnoreCase).ToList();
 
-    static string Indent(string text) => "    " + text.TrimEnd().Replace("\n", "\n    ");
+    /// <summary>A path inside the temporary folder, shown without the long random part.</summary>
+    static string Relative(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return "";
+        try
+        {
+            return path.StartsWith(_root, StringComparison.OrdinalIgnoreCase) ? Path.GetRelativePath(_root, path) : "(outside the test folder) " + Path.GetFileName(path);
+        }
+        catch (ArgumentException)
+        {
+            return "(unreadable)";
+        }
+    }
+
+    static string YesNo(bool value) => value ? "yes" : "NO";
 
     static void Section(string name) => Console.WriteLine("\n== " + name);
 
@@ -373,23 +426,17 @@ internal static class Program
         else Fail(what, detail);
     }
 
-    /// <summary>Modern dialogs must work; old-style ones are best effort and only produce a warning.</summary>
+    /// <summary>Modern dialogs must work; old-style ones are best effort and are only reported.</summary>
     static void Report(bool required, bool condition, string what, string detail)
     {
         if (condition) Console.WriteLine("  PASS  " + what);
         else if (required) Fail(what, detail);
-        else Warn(what + ": " + detail);
+        else Console.WriteLine($"  note  {what}: {detail}");
     }
 
     static void Fail(string what, string detail)
     {
         Console.WriteLine($"  FAIL  {what}: {detail}");
         lock (Gate) Failures.Add($"{what}: {detail}");
-    }
-
-    static void Warn(string text)
-    {
-        Console.WriteLine("  WARN  " + text);
-        lock (Gate) Warnings.Add(text);
     }
 }

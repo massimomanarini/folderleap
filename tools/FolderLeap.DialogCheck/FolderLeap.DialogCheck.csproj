@@ -15,6 +15,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\FolderLeap.App\NativeMethods.cs" Link="App\NativeMethods.cs" />
     <Compile Include="..\..\src\FolderLeap.App\FileDialogs.cs" Link="App\FileDialogs.cs" />
+    <Compile Include="..\..\src\FolderLeap.App\AddressBar.cs" Link="App\AddressBar.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\FolderLeap.Core\FolderLeap.Core.csproj" />

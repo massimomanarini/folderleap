@@ -14,5 +14,6 @@ SnapshotTests.Register(runner);
 ScannerTests.Register(runner);
 PresentationTests.Register(runner);
 DialogTests.Register(runner);
+DialogTests.RegisterAddressBar(runner);
 CatalogTests.Register(runner);
 return runner.Finish();
