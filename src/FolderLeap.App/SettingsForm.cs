@@ -3,7 +3,7 @@ using FolderLeap.Core;
 namespace FolderLeap.App;
 
 /// <summary>
-/// Archives, shortcut, language and autostart. It edits a copy of the configuration;
+/// Archives, shortcut, language and autostart, plus an About page. It edits a copy of the configuration;
 /// <see cref="Result"/> is valid only after the dialog returned OK.
 /// </summary>
 internal sealed class SettingsForm : Form
@@ -33,7 +33,7 @@ internal sealed class SettingsForm : Form
         MinimizeBox = false;
         ShowInTaskbar = true;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(640, 520);
+        ClientSize = new Size(660, 580);
         Padding = new Padding(12);
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
@@ -96,8 +96,21 @@ internal sealed class SettingsForm : Form
         AddRow(layout, _language, SizeType.AutoSize);
         AddRow(layout, Caption("Settings.LanguageNote", gray: true), SizeType.AutoSize);
         AddRow(layout, _autostart, SizeType.AutoSize);
-        AddRow(layout, dialogButtons, SizeType.AutoSize);
-        Controls.Add(layout);
+
+        var general = new TabPage(UiText.Get("Settings.Tab.General")) { Padding = new Padding(10), UseVisualStyleBackColor = true };
+        general.Controls.Add(layout);
+        var about = new TabPage(UiText.Get("Settings.Tab.About")) { Padding = new Padding(10), UseVisualStyleBackColor = true };
+        about.Controls.Add(BuildAboutPage());
+        var tabs = new TabControl { Dock = DockStyle.Fill };
+        tabs.TabPages.Add(general);
+        tabs.TabPages.Add(about);
+
+        // The tabs take the space; OK and Cancel stay below them, whichever tab is shown.
+        var frame = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
+        frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        AddRow(frame, tabs, SizeType.Percent);
+        AddRow(frame, dialogButtons, SizeType.AutoSize);
+        Controls.Add(frame);
 
         RefreshRoots(_working.Roots.Count > 0 ? 0 : -1);
     }
@@ -107,9 +120,78 @@ internal sealed class SettingsForm : Form
 
     public bool Autostart => _autostart.Checked;
 
-    static Label Caption(string key, bool gray = false)
+    /// <summary>Who made the program and where to find it. All values come from <see cref="AppInfo"/>.</summary>
+    Control BuildAboutPage()
     {
-        var label = new Label { Text = UiText.Get(key), AutoSize = true, UseMnemonic = false, Margin = new Padding(3, 8, 3, 2) };
+        var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
+        page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+
+        var picture = new PictureBox { Size = new Size(64, 64), SizeMode = PictureBoxSizeMode.Zoom, Margin = new Padding(3, 3, 3, 8) };
+        try
+        {
+            using var large = new Icon(AppIcon.ForWindows, new Size(256, 256));
+            picture.Image = large.ToBitmap();
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.ExternalException)
+        {
+            // Without the picture the page is still complete.
+        }
+
+        var title = new Label
+        {
+            Text = AppInfo.Name,
+            AutoSize = true,
+            UseMnemonic = false,
+            Font = new Font(Font.FontFamily, Font.Size * 1.6F, FontStyle.Bold),
+        };
+
+        AddRow(page, picture, SizeType.AutoSize);
+        AddRow(page, title, SizeType.AutoSize);
+        AddRow(page, Plain(UiText.Format("About.Version", AppInfo.Version)), SizeType.AutoSize);
+        AddRow(page, Plain(UiText.Get("About.Description")), SizeType.AutoSize);
+        AddRow(page, Caption(UiText.Format("About.Developer", AppInfo.Developer), translate: false), SizeType.AutoSize);
+        AddRow(page, LinkRow("About.Email", AppInfo.Email, AppInfo.MailtoUrl), SizeType.AutoSize);
+        AddRow(page, LinkRow("About.LinkedIn", AppInfo.LinkedInUrl, AppInfo.LinkedInUrl), SizeType.AutoSize);
+        AddRow(page, LinkRow("About.Source", AppInfo.RepositoryUrl, AppInfo.RepositoryUrl), SizeType.AutoSize);
+        AddRow(page, LinkRow("About.License", AppInfo.LicenseName, AppInfo.LicenseUrl), SizeType.AutoSize);
+        var note = Caption("About.NoNetwork", gray: true);
+        note.MaximumSize = new Size(560, 0);        // wraps instead of running out of the window
+        AddRow(page, note, SizeType.AutoSize);
+        AddRow(page, new Label { AutoSize = true }, SizeType.Percent);     // filler: keeps the rows at the top
+        return page;
+    }
+
+    static Label Plain(string text) => new() { Text = text, AutoSize = true, UseMnemonic = false, Margin = new Padding(3, 2, 3, 2) };
+
+    /// <summary>A caption followed by a link that opens <paramref name="address"/> when clicked, and only then.</summary>
+    Control LinkRow(string captionKey, string shown, string address)
+    {
+        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 4, 0, 0) };
+        var link = new LinkLabel { Text = shown, AutoSize = true, UseMnemonic = false, Margin = new Padding(3, 2, 3, 2) };
+        link.LinkClicked += (_, _) => OpenAddress(address);
+        row.Controls.Add(Plain(UiText.Get(captionKey)));
+        row.Controls.Add(link);
+        return row;
+    }
+
+    void OpenAddress(string address)
+    {
+        // Handed to Windows, which starts the default browser or mail program. Nothing is sent by FolderLeap.
+        if (Shell.Open(address)) return;
+        string shown = address.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ? address["mailto:".Length..] : address;
+        MessageBox.Show(this, UiText.Format("Error.CannotOpenLink", shown), UiText.Get("Settings.Title"),
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    static Label Caption(string key, bool gray = false, bool translate = true)
+    {
+        var label = new Label
+        {
+            Text = translate ? UiText.Get(key) : key,
+            AutoSize = true,
+            UseMnemonic = false,
+            Margin = new Padding(3, 8, 3, 2),
+        };
         if (gray) label.ForeColor = SystemColors.GrayText;
         return label;
     }

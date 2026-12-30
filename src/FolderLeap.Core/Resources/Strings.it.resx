@@ -179,4 +179,39 @@
   <data name="Problem.minScanIntervalMinutes.invalid" xml:space="preserve">
     <value>L'intervallo di scansione deve essere di almeno 1 minuto.</value>
   </data>
+  <data name="Settings.Tab.General" xml:space="preserve">
+    <value>Generale</value>
+  </data>
+  <data name="Settings.Tab.About" xml:space="preserve">
+    <value>Informazioni</value>
+  </data>
+  <data name="About.Description" xml:space="preserve">
+    <value>Ricerca istantanea di cartelle e file per Windows.</value>
+  </data>
+  <data name="About.Version" xml:space="preserve">
+    <value>Versione {0}</value>
+  </data>
+  <data name="About.Developer" xml:space="preserve">
+    <value>Sviluppato da {0}</value>
+  </data>
+  <data name="About.Email" xml:space="preserve">
+    <value>Email:</value>
+  </data>
+  <data name="About.LinkedIn" xml:space="preserve">
+    <value>LinkedIn:</value>
+  </data>
+  <data name="About.Source" xml:space="preserve">
+    <value>Codice sorgente:</value>
+  </data>
+  <data name="About.License" xml:space="preserve">
+    <value>Licenza:</value>
+  </data>
+  <data name="About.NoNetwork" xml:space="preserve">
+    <value>FolderLeap non si collega mai a Internet da solo. Questi collegamenti si aprono nel browser o nel programma di posta solo quando ci si fa clic.</value>
+  </data>
+  <data name="Error.CannotOpenLink" xml:space="preserve">
+    <value>Impossibile aprire questo indirizzo. Forse non c'è un programma impostato per farlo. Lo si può copiare da qui:
+
+{0}</value>
+  </data>
 </root>

@@ -73,6 +73,19 @@ public static class PresentationTests
             Check.Equal("3 d", StatusText.Age(TimeSpan.FromDays(3.2)));
         });
 
+        runner.Test("developer and project details are complete and well formed", () =>
+        {
+            Check.Equal("FolderLeap", AppInfo.Name);
+            Check.True(AppInfo.Developer.Length > 0, "developer");
+            Check.True(Regex.IsMatch(AppInfo.Email, @"^[^@\s]+@[^@\s]+\.[a-z]+$"), "email");
+            Check.Equal("mailto:" + AppInfo.Email, AppInfo.MailtoUrl);
+            foreach (var url in new[] { AppInfo.LinkedInUrl, AppInfo.RepositoryUrl, AppInfo.LicenseUrl })
+                Check.True(Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == "https", $"{url} must be an https address");
+            Check.True(AppInfo.LicenseUrl.StartsWith(AppInfo.RepositoryUrl, StringComparison.Ordinal), "the licence link points into the repository");
+            Check.True(Regex.IsMatch(AppInfo.Version, @"^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$"), $"version '{AppInfo.Version}' must look like 1.2.3");
+            Check.Equal(AppInfo.Version, AppInfo.ReadVersion(typeof(NameIndex).Assembly), "read from the assembly");
+        });
+
         runner.Test("long paths are shortened in the middle", () =>
         {
             string[] parts = ["Clienti", "Rossi", "Fatture", "2024", "Nota credito.pdf"];

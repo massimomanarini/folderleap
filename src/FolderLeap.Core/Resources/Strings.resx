@@ -179,4 +179,39 @@
   <data name="Problem.minScanIntervalMinutes.invalid" xml:space="preserve">
     <value>The scan interval must be at least 1 minute.</value>
   </data>
+  <data name="Settings.Tab.General" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="Settings.Tab.About" xml:space="preserve">
+    <value>About</value>
+  </data>
+  <data name="About.Description" xml:space="preserve">
+    <value>Instant folder and file search for Windows.</value>
+  </data>
+  <data name="About.Version" xml:space="preserve">
+    <value>Version {0}</value>
+  </data>
+  <data name="About.Developer" xml:space="preserve">
+    <value>Developed by {0}</value>
+  </data>
+  <data name="About.Email" xml:space="preserve">
+    <value>Email:</value>
+  </data>
+  <data name="About.LinkedIn" xml:space="preserve">
+    <value>LinkedIn:</value>
+  </data>
+  <data name="About.Source" xml:space="preserve">
+    <value>Source code:</value>
+  </data>
+  <data name="About.License" xml:space="preserve">
+    <value>License:</value>
+  </data>
+  <data name="About.NoNetwork" xml:space="preserve">
+    <value>FolderLeap never connects to the Internet by itself. These links open in your browser or mail program only when you click them.</value>
+  </data>
+  <data name="Error.CannotOpenLink" xml:space="preserve">
+    <value>Cannot open this address. It may be that no program is set up for it. You can copy it from here:
+
+{0}</value>
+  </data>
 </root>

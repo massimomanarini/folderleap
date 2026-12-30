@@ -31,6 +31,13 @@ dotnet run -c Release --project tests/FolderLeap.Core.Tests    # tests (any OS)
 dotnet build -c Release                                        # everything, Windows only
 ```
 
+## Author
+
+FolderLeap is designed and maintained by **Massimo Manarini**.
+
+- Email: [info@massimomanarini.it](mailto:info@massimomanarini.it)
+- LinkedIn: [linkedin.com/in/massimomanarini](https://www.linkedin.com/in/massimomanarini/)
+
 ## License
 
 Copyright 2026 Massimo Manarini. Released under the [Apache License 2.0](LICENSE).

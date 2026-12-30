@@ -176,6 +176,17 @@ La finestra di ricerca non ha i pulsanti della barra del titolo e non compare ne
 | 10 | Lasciare spuntato "Avvia con Windows", OK, poi riavviare il PC (si può fare alla fine) | Il programma parte da solo. Togliendo la spunta non parte più |
 | 11 | Cambiare lingua in English, OK, uscire e riavviare il programma | Menu e finestre in inglese. Rimettere "Come Windows" |
 
+### Informazioni
+
+Nella finestra Impostazioni, scheda "Informazioni".
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 11a | Aprire la scheda | Icona di FolderLeap, nome, "Versione 0.1.0" (la stessa di `Directory.Build.props`), "Sviluppato da Massimo Manarini", email, LinkedIn, codice sorgente e licenza. I pulsanti OK e Annulla restano visibili sotto |
+| 11b | Clic sull'indirizzo email | Si apre il programma di posta con un nuovo messaggio a info@massimomanarini.it. Su un PC senza programma di posta: Windows chiede quale usare, oppure compare un avviso con l'indirizzo da copiare. In nessun caso il programma si chiude |
+| 11c | Clic su LinkedIn, su "Codice sorgente" e sulla licenza | Si aprono nel browser predefinito: il profilo LinkedIn, il repository su GitHub, il file LICENSE |
+| 11d | Aprire la scheda senza fare clic su nulla, con il PC scollegato dalla rete | La scheda si vede uguale: il programma non si collega a nulla da solo |
+
 ### Ricerca
 
 Premere `Ctrl+Shift+Space` da un programma qualsiasi (per esempio dal Blocco note).
