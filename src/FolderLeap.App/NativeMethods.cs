@@ -1,12 +1,26 @@
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace FolderLeap.App;
 
-/// <summary>The only Windows functions called directly. Everything else goes through .NET.</summary>
+/// <summary>
+/// The only Windows functions called directly. Everything else goes through .NET.
+/// No keyboard or mouse input is ever simulated and no hook is installed: other programs' windows
+/// are only read (class, identifier, text) and sent the ordinary messages listed here.
+/// </summary>
 internal static class NativeMethods
 {
     public const int WM_HOTKEY = 0x0312;
     public const uint MOD_NOREPEAT = 0x4000;
+
+    public const uint WM_SETTEXT = 0x000C;
+    public const uint WM_GETTEXT = 0x000D;
+    public const uint WM_GETTEXTLENGTH = 0x000E;
+    public const uint WM_COMMAND = 0x0111;
+    public const uint SMTO_ABORTIFHUNG = 0x0002;
+    public const uint GA_PARENT = 1;
+    public const int IDOK = 1;
+    public const int IDCANCEL = 2;
 
     // BOOL RegisterHotKey(HWND hWnd, int id, UINT fsModifiers, UINT vk);
     [DllImport("user32.dll", SetLastError = true)]
@@ -22,4 +36,64 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    // HWND GetForegroundWindow(void);
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+
+    // int GetClassNameW(HWND hWnd, LPWSTR lpClassName, int nMaxCount);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+    // BOOL CALLBACK EnumWindowsProc(HWND hwnd, LPARAM lParam);
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    // BOOL EnumChildWindows(HWND hWndParent, WNDENUMPROC lpEnumFunc, LPARAM lParam);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    // BOOL EnumWindows(WNDENUMPROC lpEnumFunc, LPARAM lParam);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    // DWORD GetWindowThreadProcessId(HWND hWnd, LPDWORD lpdwProcessId);
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    // int GetDlgCtrlID(HWND hWnd);
+    [DllImport("user32.dll")]
+    public static extern int GetDlgCtrlID(IntPtr hWnd);
+
+    // HWND GetAncestor(HWND hwnd, UINT gaFlags);
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+
+    // BOOL IsWindow(HWND hWnd);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindow(IntPtr hWnd);
+
+    // BOOL IsWindowVisible(HWND hWnd);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowVisible(IntPtr hWnd);
+
+    // BOOL IsWindowEnabled(HWND hWnd);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowEnabled(IntPtr hWnd);
+
+    // LRESULT SendMessageTimeoutW(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, UINT fuFlags, UINT uTimeout, PDWORD_PTR lpdwResult);
+    // Returns zero on failure or timeout. lParam is always passed as a pointer or a number: texts are copied by hand.
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", SetLastError = true)]
+    public static extern IntPtr SendMessageTimeout(
+        IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeoutMilliseconds, out IntPtr result);
+
+    // BOOL PostMessageW(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
+    [DllImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 }

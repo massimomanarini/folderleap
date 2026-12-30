@@ -3,8 +3,8 @@ using FolderLeap.Core;
 namespace FolderLeap.App;
 
 /// <summary>
-/// The search window: a text box and the results under it. All decisions about what to show are
-/// taken in FolderLeap.Core; this class only draws rows and reacts to keys.
+/// The search window: a text box and the results under it. All decisions about what to show and what
+/// to do are taken in FolderLeap.Core; this class draws rows, reacts to keys and starts drags.
 /// </summary>
 internal sealed class SearchForm : Form
 {
@@ -13,6 +13,7 @@ internal sealed class SearchForm : Form
     readonly Func<Catalog> _catalog;
     readonly Action _refresh;
     readonly FileLog _log;
+    readonly Action<string> _notify;
     readonly TextBox _box = new();
     readonly ListBox _list = new();
     readonly Label _info = new();
@@ -23,15 +24,21 @@ internal sealed class SearchForm : Form
     int _generation;                    // results of an older request are discarded
     CatalogView? _searchedView;
     bool _contentMode;                  // showing the content of a folder instead of search results
+    DialogTarget? _target;              // the file dialog that was in front when the window was called, if any
+    List<ResultItem>? _dragCandidates;  // what a drag would carry, decided when the mouse button goes down
+    Point _dragOrigin;
+    bool _dragging;
     Font? _boldFont;
     Font? _boldFontBasis;
     float _averageCharWidth;
 
-    public SearchForm(Func<Catalog> catalog, Action refresh, FileLog log)
+    /// <param name="notify">Shows a short message when this window is no longer visible.</param>
+    public SearchForm(Func<Catalog> catalog, Action refresh, FileLog log, Action<string> notify)
     {
         _catalog = catalog;
         _refresh = refresh;
         _log = log;
+        _notify = notify;
 
         Text = UiText.Get("App.Name");
         Icon = AppIcon.ForWindows;
@@ -64,11 +71,19 @@ internal sealed class SearchForm : Form
         _list.IntegralHeight = false;
         _list.BorderStyle = BorderStyle.None;
         _list.DrawMode = DrawMode.OwnerDrawFixed;
+        _list.SelectionMode = SelectionMode.MultiExtended;     // Ctrl and Shift select several rows, to drag or copy together
         _list.ItemHeight = 30;
         _list.TabStop = false;
         _list.DrawItem += DrawRow;
         _list.DoubleClick += (_, _) => Go(false);
-        _list.MouseUp += (_, _) => _box.Focus();
+        _list.SelectedIndexChanged += (_, _) => UpdateHint();
+        _list.MouseDown += OnListMouseDown;
+        _list.MouseMove += OnListMouseMove;
+        _list.MouseUp += (_, _) =>
+        {
+            _dragCandidates = null;
+            _box.Focus();
+        };
 
         _status.Dock = DockStyle.Bottom;
         _status.AutoSize = false;
@@ -99,16 +114,40 @@ internal sealed class SearchForm : Form
 
     ResultItem? Selected => _list.SelectedItem as ResultItem;
 
-    // ---- showing and hiding -------------------------------------------------------------------
-
-    public void ToggleSearch()
+    List<ResultItem> SelectedRows()
     {
-        if (Visible && ContainsFocus) HideSearch();
-        else ShowSearch();
+        var rows = new List<ResultItem>();
+        foreach (object? row in _list.SelectedItems)
+            if (row is ResultItem item) rows.Add(item);
+        return rows;
     }
 
-    public void ShowSearch()
+    // ---- showing and hiding -------------------------------------------------------------------
+
+    /// <param name="foreground">The window that was in front when the shortcut was pressed.</param>
+    public void ToggleSearch(IntPtr foreground)
     {
+        if (Visible && ContainsFocus) HideSearch();
+        else ShowSearch(foreground);
+    }
+
+    /// <param name="foreground">The window Enter may act on if it is a file dialog; zero for none.</param>
+    public void ShowSearch(IntPtr foreground)
+    {
+        _target = null;
+        if (foreground != IntPtr.Zero && foreground != Handle)
+        {
+            try
+            {
+                _target = FileDialogs.Inspect(foreground);
+            }
+            catch (Exception e)
+            {
+                // Whatever goes wrong while looking at another program's window, searching must still work.
+                _log.Write("dialog inspection error " + e.GetType().Name);
+            }
+        }
+
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;
         Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 3);
         UpdateStatus();
@@ -123,6 +162,7 @@ internal sealed class SearchForm : Form
     void HideSearch()
     {
         CancelWork();
+        _dragCandidates = null;
         Hide();
     }
 
@@ -152,7 +192,8 @@ internal sealed class SearchForm : Form
     protected override void OnDeactivate(EventArgs e)
     {
         base.OnDeactivate(e);
-        if (Visible) HideSearch();
+        // While a drag is in progress the window must stay: hiding it would cancel the drag.
+        if (Visible && !_dragging) HideSearch();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -223,6 +264,18 @@ internal sealed class SearchForm : Form
         _status.Visible = text.Length > 0;
     }
 
+    /// <summary>The bottom line always says what Enter will do with the selected row.</summary>
+    void UpdateHint()
+    {
+        var kind = _target?.Kind ?? DialogKind.None;
+        if (kind == DialogKind.None)
+        {
+            _hint.Text = UiText.Get(_contentMode ? "Search.HintContent" : "Search.Hint");
+            return;
+        }
+        _hint.Text = UiText.Get(DialogPlanner.HintKey(kind, Selected?.IsDirectory ?? true));
+    }
+
     // ---- searching ----------------------------------------------------------------------------
 
     void OnQueryChanged()
@@ -242,7 +295,6 @@ internal sealed class SearchForm : Form
     {
         CancelWork();
         _contentMode = false;
-        _hint.Text = UiText.Get("Search.Hint");
         int generation = _generation;
         string query = _box.Text;
         var view = _catalog().Current;
@@ -285,7 +337,6 @@ internal sealed class SearchForm : Form
     {
         CancelWork();
         _contentMode = true;
-        _hint.Text = UiText.Get("Search.HintContent");
         int generation = _generation;
         var scanner = _catalog().Scanner;
         string title = UiText.Format("Search.ContentOf", folder.Name);
@@ -313,12 +364,14 @@ internal sealed class SearchForm : Form
 
     void SetRows(IReadOnlyList<ResultItem> rows, string info)
     {
+        _dragCandidates = null;
         _list.BeginUpdate();
         _list.Items.Clear();
         foreach (var row in rows) _list.Items.Add(row);
         _list.EndUpdate();
-        if (_list.Items.Count > 0) _list.SelectedIndex = 0;
+        if (_list.Items.Count > 0) _list.SetSelected(0, true);
         _info.Text = info;
+        UpdateHint();
     }
 
     void Note(string text) => _info.Text = text;
@@ -367,9 +420,9 @@ internal sealed class SearchForm : Form
                 break;
             case Keys.Control | Keys.C:
                 // With text selected in the box, Ctrl+C keeps its usual meaning.
-                if (_box.SelectionLength == 0 && Selected is { } item)
+                if (_box.SelectionLength == 0 && Selected is not null)
                 {
-                    Note(Shell.CopyItem(item.FullPath) ? UiText.Get("Search.Copied") : UiText.Get("Error.Clipboard"));
+                    CopySelection();
                     return true;
                 }
                 break;
@@ -384,14 +437,50 @@ internal sealed class SearchForm : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
+    /// <summary>The arrows move one selected row; several rows are selected with the mouse.</summary>
     void MoveSelection(int delta)
     {
         int count = _list.Items.Count;
         if (count == 0) return;
-        _list.SelectedIndex = Math.Clamp(_list.SelectedIndex + delta, 0, count - 1);
+        int next = Math.Clamp(_list.SelectedIndex + delta, 0, count - 1);
+        _list.BeginUpdate();
+        _list.ClearSelected();
+        _list.SetSelected(next, true);
+        _list.EndUpdate();
+
+        int visibleRows = Math.Max(1, _list.ClientSize.Height / Math.Max(1, _list.ItemHeight));
+        if (next < _list.TopIndex) _list.TopIndex = next;
+        else if (next >= _list.TopIndex + visibleRows) _list.TopIndex = next - visibleRows + 1;
     }
 
-    /// <summary>Enter: open the folder in Explorer or the file. Ctrl+Enter on a file: show it in its folder.</summary>
+    void CopySelection()
+    {
+        var rows = SelectedRows();
+        if (rows.Count == 0) return;
+        var paths = new List<string>();
+        foreach (var row in rows) paths.Add(row.FullPath);
+        if (!Shell.CopyItems(paths))
+        {
+            Note(UiText.Get("Error.Clipboard"));
+            return;
+        }
+        string done = rows.Count == 1 ? UiText.Get("Search.Copied") : UiText.Format("Search.CopiedMany", rows.Count);
+        Note(HasCloudShortcut(rows) ? done + "   \u00B7   " + UiText.Get("Warn.CloudShortcut") : done);
+    }
+
+    static bool HasCloudShortcut(List<ResultItem> rows)
+    {
+        foreach (var row in rows)
+            if (!row.IsDirectory && FileKinds.IsCloudShortcut(row.FullPath)) return true;
+        return false;
+    }
+
+    // ---- Enter --------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Enter: act on the file dialog that was in front, or else open the folder in Explorer or the file.
+    /// Ctrl+Enter always goes to Explorer, dialog or not.
+    /// </summary>
     void Go(bool inExplorer)
     {
         if (Selected is not { } item) return;
@@ -402,9 +491,132 @@ internal sealed class SearchForm : Form
             _refresh();
             return;
         }
+        if (!inExplorer && _target is { } target)
+        {
+            GoToDialog(target, item);
+            return;
+        }
         bool ok = inExplorer && !item.IsDirectory ? Shell.SelectInExplorer(item.FullPath) : Shell.Open(item.FullPath);
         if (ok) HideSearch();
         else Note(UiText.Get("Error.CannotOpen"));
+    }
+
+    void GoToDialog(DialogTarget target, ResultItem item)
+    {
+        var plan = DialogPlanner.Plan(target.Kind, item.IsDirectory, item.FullPath);
+        HideSearch();
+        NativeMethods.SetForegroundWindow(target.Window);
+
+        if (plan.Action == EnterAction.CopyPath)
+        {
+            // Folder pickers, and paths a dialog would misread: nothing is typed, the user pastes.
+            bool copied = Shell.CopyText(plan.Folder ?? item.FullPath);
+            _notify(UiText.Get(!copied ? "Error.Clipboard" : target.Kind == DialogKind.FolderPicker ? "Dialog.Picker.Copied" : "Dialog.Copied"));
+            return;
+        }
+
+        bool cloudShortcut = plan.Action == EnterAction.ChooseFileInDialog && FileKinds.IsCloudShortcut(item.FullPath);
+        string fallbackPath = plan.Action == EnterAction.ChooseFileInDialog ? item.FullPath : plan.Folder ?? item.FullPath;
+        Task.Run(() =>
+        {
+            DialogRunResult result;
+            try
+            {
+                result = DialogOperator.Run(target.CreateChannel(), plan);
+            }
+            catch (Exception e)
+            {
+                _log.Write("dialog error " + e.GetType().Name);
+                result = new DialogRunResult(DialogOutcome.CannotReach);
+            }
+            _log.Write($"dialog {target.Kind}, {plan.Action}: {result.Outcome}");
+            Action report = () => ReportDialogResult(result, fallbackPath, cloudShortcut);
+            Post(report);
+        });
+    }
+
+    void ReportDialogResult(DialogRunResult result, string fallbackPath, bool cloudShortcut)
+    {
+        switch (result.Outcome)
+        {
+            case DialogOutcome.Navigated:
+            case DialogOutcome.NavigatedUnverified:
+                return;
+            case DialogOutcome.FileChosen:
+                if (cloudShortcut) _notify(UiText.Get("Warn.CloudShortcut"));
+                return;
+            case DialogOutcome.NameNotRestored:
+                _notify(UiText.Get("Dialog.NameNotRestored"));
+                return;
+            case DialogOutcome.ClosedUnexpectedly:
+                _notify(UiText.Get("Dialog.Closed"));
+                return;
+        }
+        // Not done: leave the path on the clipboard so one Ctrl+V finishes the job.
+        bool copied = Shell.CopyText(fallbackPath);
+        string key = result.Outcome switch
+        {
+            DialogOutcome.CannotReach => "Dialog.CannotReach",
+            DialogOutcome.DialogShowsMessage => "Dialog.ShowsMessage",
+            _ => "Dialog.Copied",
+        };
+        _notify(UiText.Get(copied ? key : "Error.Clipboard"));
+    }
+
+    // ---- dragging files into another program --------------------------------------------------
+
+    void OnListMouseDown(object? sender, MouseEventArgs e)
+    {
+        _dragCandidates = null;
+        if (e.Button != MouseButtons.Left) return;
+        int index = _list.IndexFromPoint(e.Location);
+        if (index < 0 || index >= _list.Items.Count) return;
+        if (_list.Items[index] is not ResultItem clicked) return;
+
+        // A drag that starts on a row already selected carries the whole selection; otherwise that row alone.
+        var rows = new List<ResultItem>();
+        if (ModifierKeys == Keys.None && _list.GetSelected(index)) rows.AddRange(SelectedRows());
+        if (!rows.Contains(clicked)) { rows.Clear(); rows.Add(clicked); }
+        _dragCandidates = rows;
+        _dragOrigin = e.Location;
+    }
+
+    void OnListMouseMove(object? sender, MouseEventArgs e)
+    {
+        if (_dragCandidates is null || _dragging) return;
+        if ((e.Button & MouseButtons.Left) == 0) { _dragCandidates = null; return; }
+        Size threshold = SystemInformation.DragSize;
+        if (Math.Abs(e.X - _dragOrigin.X) < threshold.Width && Math.Abs(e.Y - _dragOrigin.Y) < threshold.Height) return;
+
+        var rows = _dragCandidates;
+        _dragCandidates = null;
+        var files = new List<string>();
+        foreach (var row in rows)
+            if (!row.IsDirectory) files.Add(row.FullPath);      // files only: folders are opened, not dropped
+        if (files.Count == 0) return;
+        if (HasCloudShortcut(rows)) Note(UiText.Get("Warn.CloudShortcut"));
+
+        var data = new DataObject(DataFormats.FileDrop, files.ToArray());
+        // Tells the receiving program that a copy is wanted. Together with the Copy-only effect below
+        // it makes a move impossible: the original file is never taken away.
+        data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(1)));
+
+        DragDropEffects effect = DragDropEffects.None;
+        _dragging = true;
+        try
+        {
+            effect = _list.DoDragDrop(data, DragDropEffects.Copy);
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException or InvalidOperationException)
+        {
+            _log.Write("drag error " + ex.GetType().Name);
+        }
+        finally
+        {
+            _dragging = false;
+        }
+        // Dropped somewhere, or another window took over meanwhile: the search window has done its job.
+        if (effect != DragDropEffects.None || !ContainsFocus) HideSearch();
     }
 
     // ---- drawing ------------------------------------------------------------------------------

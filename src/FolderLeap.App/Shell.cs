@@ -59,6 +59,23 @@ internal static class Shell
         }
     }
 
+    /// <summary>Puts several files or folders on the clipboard, to be pasted as copies.</summary>
+    public static bool CopyItems(IReadOnlyList<string> paths)
+    {
+        try
+        {
+            var list = new StringCollection();
+            foreach (var path in paths) list.Add(path);
+            if (list.Count == 0) return false;
+            Clipboard.SetFileDropList(list);
+            return true;
+        }
+        catch (ExternalException)
+        {
+            return false;
+        }
+    }
+
     public static bool CopyText(string text)
     {
         try

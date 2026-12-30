@@ -43,13 +43,13 @@ internal sealed class TrayApp : ApplicationContext
 
         StartIndexing(out _catalog, out _service);
 
-        _searchForm = new SearchForm(() => _catalog, () => _service.RefreshNow(), _log);
+        _searchForm = new SearchForm(() => _catalog, () => _service.RefreshNow(), _log, Notify);
         _ = _searchForm.Handle;         // create the window now, hidden: the shortcut only has to show it
         _catalog.Changed += OnCatalogChanged;
 
         _searchMenuItem = new ToolStripMenuItem(SearchMenuText(), null, (_, _) =>
         {
-            if (!_settingsOpen) _searchForm.ShowSearch();
+            if (!_settingsOpen) _searchForm.ShowSearch(IntPtr.Zero);
         });
         _menu = new ContextMenuStrip();
         _menu.Items.Add(_searchMenuItem);
@@ -69,14 +69,15 @@ internal sealed class TrayApp : ApplicationContext
         };
         _tray.MouseClick += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left && !_settingsOpen) _searchForm.ShowSearch();
+            if (e.Button == MouseButtons.Left && !_settingsOpen) _searchForm.ShowSearch(IntPtr.Zero);
         };
 
         _hotkeyWindow = new HotkeyWindow();
         _hotkeyWindow.Pressed += (_, _) =>
         {
             // While the settings dialog is open every other window is disabled: do not show a dead search box.
-            if (!_settingsOpen) _searchForm.ToggleSearch();
+            // The window in front right now is the one Enter may act on (a file dialog): note it before ours shows.
+            if (!_settingsOpen) _searchForm.ToggleSearch(NativeMethods.GetForegroundWindow());
         };
         bool hotkeyOk = RegisterHotkey();
 
@@ -90,6 +91,19 @@ internal sealed class TrayApp : ApplicationContext
             if (_config.Roots.Count == 0) ShowSettings(firstRun);
         };
         _searchForm.BeginInvoke(afterStart);
+    }
+
+    /// <summary>A short message near the clock, for when the search window is no longer on screen.</summary>
+    void Notify(string text)
+    {
+        try
+        {
+            _tray.ShowBalloonTip(8000, UiText.Get("App.Name"), text, ToolTipIcon.Info);
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+        {
+            _log.Write("notification not shown, " + e.GetType().Name);
+        }
     }
 
     string SearchMenuText() => UiText.Format("Tray.Search", _config.Hotkey);
