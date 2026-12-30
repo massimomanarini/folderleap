@@ -100,6 +100,26 @@ public static class DialogPlanner
         return before < 0 || shown[before] == ' ' || shown[before] == ':';
     }
 
+    /// <summary>
+    /// Save dialogs are recognized but NOT driven. On a real Windows 11 (30 December 2026) the modern Save dialog
+    /// ignored the folder written into its name box and confirmed the save with the proposed name.
+    /// Until there is a way that cannot save, checked on real dialogs, the path is only copied.
+    /// </summary>
+    static bool IsDriven(DialogKind kind) => kind is DialogKind.Open or DialogKind.None;
+
+    /// <summary>What the application does on Enter. The full rules of <see cref="Plan"/>, limited to dialogs proven safe.</summary>
+    public static DialogPlan PlanForUser(DialogKind kind, bool itemIsDirectory, string fullPath)
+    {
+        ArgumentNullException.ThrowIfNull(fullPath);
+        return IsDriven(kind)
+            ? Plan(kind, itemIsDirectory, fullPath)
+            : new DialogPlan(EnterAction.CopyPath, null, itemIsDirectory ? TrimSeparator(fullPath) : ParentOf(fullPath));
+    }
+
+    /// <summary>The text that says what <see cref="PlanForUser"/> will do.</summary>
+    public static string HintKeyForUser(DialogKind kind, bool itemIsDirectory) =>
+        kind is DialogKind.Save or DialogKind.UncertainFileDialog ? "Hint.Dialog.Save.Copy" : HintKey(kind, itemIsDirectory);
+
     /// <summary>Key of the line that tells the user what Enter will do.</summary>
     public static string HintKey(DialogKind kind, bool itemIsDirectory) => kind switch
     {

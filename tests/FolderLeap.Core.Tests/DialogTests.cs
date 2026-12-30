@@ -359,6 +359,23 @@ public static class DialogTests
             Check.True(UiText.Get(DialogPlanner.HintKey(DialogKind.Open, false)).Contains("choose this file"), "Open on a file");
         });
 
+        runner.Test("only an Open dialog is driven for the user; Save dialogs just get the path copied", () =>
+        {
+            foreach (var kind in new[] { DialogKind.Save, DialogKind.UncertainFileDialog, DialogKind.FolderPicker })
+                foreach (bool isDirectory in new[] { true, false })
+                {
+                    var plan = DialogPlanner.PlanForUser(kind, isDirectory, isDirectory ? @"C:\a\b" : @"C:\a\b\c.pdf");
+                    Check.Equal(EnterAction.CopyPath, plan.Action, $"{kind}/{isDirectory}");
+                    Check.True(plan.Text is null, "nothing is written into the dialog");
+                    Check.Equal(@"C:\a\b", plan.Folder);
+                    string key = DialogPlanner.HintKeyForUser(kind, isDirectory);
+                    Check.True(UiText.Get(key) != key, "text for " + key);
+                }
+            Check.Equal(EnterAction.NavigateDialog, DialogPlanner.PlanForUser(DialogKind.Open, true, @"C:\a\b").Action);
+            Check.Equal(EnterAction.ChooseFileInDialog, DialogPlanner.PlanForUser(DialogKind.Open, false, @"C:\a\b.pdf").Action);
+            Check.Equal(EnterAction.OpenNormally, DialogPlanner.PlanForUser(DialogKind.None, true, @"C:\a\b").Action);
+        });
+
         runner.Test("Google document links are recognized", () =>
         {
             foreach (var name in new[] { @"C:\a\Bilancio.gsheet", "x.GDOC", "presentazione.gslides" })

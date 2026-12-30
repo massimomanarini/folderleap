@@ -259,4 +259,10 @@
   <data name="Dialog.NoAnswer.File" xml:space="preserve">
     <value>La finestra Apri non ha risposto. Il percorso del file è nella casella del nome: guardare la finestra e premere Apri se è ancora in attesa.</value>
   </data>
+  <data name="Hint.Dialog.Save.Copy" xml:space="preserve">
+    <value>Invio: copia il percorso della cartella. Nella finestra Salva va incollato nella barra dell'indirizzo in alto   Ctrl+Invio: Esplora risorse   Esc</value>
+  </data>
+  <data name="Dialog.Save.Copied" xml:space="preserve">
+    <value>Percorso copiato. Fare clic sulla barra dell'indirizzo in alto nella finestra, incollarlo con Ctrl+V e premere Invio: il nome del file resta com'è.</value>
+  </data>
 </root>

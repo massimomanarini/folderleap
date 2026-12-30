@@ -259,4 +259,10 @@
   <data name="Dialog.NoAnswer.File" xml:space="preserve">
     <value>The Open window did not answer. The file path is in its name box: look at the window, and press Open if it is still waiting.</value>
   </data>
+  <data name="Hint.Dialog.Save.Copy" xml:space="preserve">
+    <value>Enter: copy the folder path. In a Save dialog paste it into the address bar at the top   Ctrl+Enter: Explorer   Esc</value>
+  </data>
+  <data name="Dialog.Save.Copied" xml:space="preserve">
+    <value>Folder path copied. Click the address bar at the top of the dialog, paste it with Ctrl+V and press Enter: the file name stays as it is.</value>
+  </data>
 </root>

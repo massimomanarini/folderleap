@@ -273,7 +273,7 @@ internal sealed class SearchForm : Form
             _hint.Text = UiText.Get(_contentMode ? "Search.HintContent" : "Search.Hint");
             return;
         }
-        _hint.Text = UiText.Get(DialogPlanner.HintKey(kind, Selected?.IsDirectory ?? true));
+        _hint.Text = UiText.Get(DialogPlanner.HintKeyForUser(kind, Selected?.IsDirectory ?? true));
     }
 
     // ---- searching ----------------------------------------------------------------------------
@@ -503,7 +503,7 @@ internal sealed class SearchForm : Form
 
     void GoToDialog(DialogTarget target, ResultItem item)
     {
-        var plan = DialogPlanner.Plan(target.Kind, item.IsDirectory, item.FullPath);
+        var plan = DialogPlanner.PlanForUser(target.Kind, item.IsDirectory, item.FullPath);
         HideSearch();
         NativeMethods.SetForegroundWindow(target.Window);
 
@@ -511,7 +511,12 @@ internal sealed class SearchForm : Form
         {
             // Folder pickers, and paths a dialog would misread: nothing is typed, the user pastes.
             bool copied = Shell.CopyText(plan.Folder ?? item.FullPath);
-            _notify(UiText.Get(!copied ? "Error.Clipboard" : target.Kind == DialogKind.FolderPicker ? "Dialog.Picker.Copied" : "Dialog.Copied"));
+            _notify(UiText.Get(!copied ? "Error.Clipboard" : target.Kind switch
+            {
+                DialogKind.FolderPicker => "Dialog.Picker.Copied",
+                DialogKind.Open => "Dialog.Copied",
+                _ => "Dialog.Save.Copied",
+            }));
             return;
         }
 
