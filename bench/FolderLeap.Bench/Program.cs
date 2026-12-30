@@ -1,0 +1,113 @@
+using System.Diagnostics;
+using FolderLeap.Core;
+
+// Synthetic benchmark of the search engine. Run in Release:
+//   dotnet run -c Release --project bench/FolderLeap.Bench
+//   dotnet run -c Release --project bench/FolderLeap.Bench -- 300x8      (only the small size)
+// A size is <top-level folders>x<files factor>. All data is made up.
+
+string[] words =
+    ("rosa bianca verdi garibaldi mazzini roma milano verona adige cavour europa pace libertà torre parco sole luna " +
+     "giardino quadrifoglio aurora stella marina monte colle ponte fiume borgo castello san giovanni marco luca " +
+     "pietro paolo anna lucia teresa").Split(' ');
+string[] sections =
+    ("Contratti,Fatture,Preventivi,Fornitori,Bilanci,Verbali,Anagrafica,Lavori straordinari,Assicurazione," +
+     "Manutenzioni,Corrispondenza,Banca").Split(',');
+string[] kinds =
+    "fattura,verbale,preventivo,contratto,perizia,ricevuta,lettera,bilancio,planimetria,polizza,foto,convocazione".Split(',');
+string[] queries = ["r", "ro", "rosa", "rosa contratti", "rosa fatture 2024", "garibaldi fattura 2025 rosa", "zzz"];
+
+var sizes = args.Length > 0
+    ? args.Select(a => a.Split('x')).Select(p => (int.Parse(p[0]), int.Parse(p[1]))).ToArray()
+    : [(300, 8), (500, 30), (1000, 40)];
+
+Console.WriteLine($"{Environment.ProcessorCount} logical cores, {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}, " +
+                  $"{System.Runtime.InteropServices.RuntimeInformation.OSDescription}");
+#if DEBUG
+Console.WriteLine("WARNING: Debug build. Numbers are meaningless: run with -c Release.");
+#endif
+
+foreach (var (clients, filesFactor) in sizes)
+{
+    long baseline = GC.GetTotalMemory(true);
+    var names = new List<string>();
+    var parents = new List<int>();
+    var isDir = new List<bool>();
+    int Add(string name, int parent, bool dir)
+    {
+        names.Add(name);
+        parents.Add(parent);
+        isDir.Add(dir);
+        return names.Count - 1;
+    }
+
+    var random = new Random(1);
+    int root = Add("Archivio", -1, true);
+    for (int c = 0; c < clients; c++)
+    {
+        int client = Add($"Cliente {words[random.Next(words.Length)]} {words[random.Next(words.Length)]} {random.Next(1, 200)}", root, true);
+        foreach (var section in sections)
+        {
+            int sectionId = Add(section, client, true);
+            for (int year = 2022; year <= 2026; year++)
+            {
+                int yearId = Add(year.ToString(), sectionId, true);
+                int files = (filesFactor / 2 + random.Next(filesFactor)) / 2 + 1;
+                for (int f = 0; f < files; f++)
+                    Add($"{kinds[random.Next(kinds.Length)]} {words[random.Next(words.Length)]} " +
+                        $"{year}-{random.Next(1, 13):00}-{random.Next(1, 29):00} n{random.Next(10000)}.pdf", yearId, false);
+            }
+        }
+    }
+
+    // Build: best of three, from names already in memory.
+    NameIndex index = NameIndex.Empty;
+    double build = double.MaxValue;
+    for (int i = 0; i < 3; i++)
+    {
+        var watch = Stopwatch.StartNew();
+        index = NameIndex.Create(names, parents, isDir);
+        build = Math.Min(build, watch.Elapsed.TotalMilliseconds);
+    }
+
+    // Memory: everything the index keeps alive, original names included.
+    names = [];
+    parents = [];
+    isDir = [];
+    long memory = GC.GetTotalMemory(true) - baseline;
+    Console.WriteLine($"\n{index.Count:N0} entries   build {build:F0} ms   index memory {memory / 1048576.0:F1} MB");
+
+    foreach (var query in queries)
+        for (int i = 0; i < 120; i++) index.Search(query, 50);
+    Thread.Sleep(300);  // let tiered compilation finish
+    foreach (var query in queries)
+        for (int i = 0; i < 60; i++) index.Search(query, 50);
+
+    foreach (var query in queries)
+    {
+        var times = new double[200];
+        int hits = 0;
+        for (int i = 0; i < times.Length; i++)
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            hits = index.Search(query, 50).Count;
+            times[i] = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+        }
+        Array.Sort(times);
+        Console.WriteLine($"  {query,-30} median {times[100],7:F2} ms   p95 {times[190],7:F2} ms   hits {hits}");
+    }
+
+    foreach (var query in new[] { "garibladi fatutre", "rosa contrati 2024" })
+    {
+        var times = new double[20];
+        string? corrected = null;
+        for (int i = 0; i < times.Length; i++)
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            corrected = index.SearchWithCorrection(query, 50).CorrectedQuery;
+            times[i] = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+        }
+        Array.Sort(times);
+        Console.WriteLine($"  typo: {query,-24} median {times[10],7:F2} ms   -> {corrected ?? "(no correction)"}");
+    }
+}
