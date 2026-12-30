@@ -2,7 +2,7 @@
   <!--
     Windows only. Opens real Open and Save dialogs and drives them with the very same code the application
     uses (the two files linked below), to check on a real Windows what cannot be checked anywhere else.
-    Run it with:  dotnet run -c Release --project tools/FolderLeap.DialogCheck
+    How to run it: section 7.1 of docs/testing.md.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
