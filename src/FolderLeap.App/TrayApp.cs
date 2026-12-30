@@ -1,0 +1,180 @@
+using System.Text.Json;
+using FolderLeap.Core;
+
+namespace FolderLeap.App;
+
+/// <summary>
+/// The running program: tray icon, global shortcut, the search window, and the background index.
+/// There is no main window; the search window is created once and only shown and hidden.
+/// </summary>
+internal sealed class TrayApp : ApplicationContext
+{
+    readonly string _dataDirectory;
+    readonly string _configPath;
+    readonly FileLog _log;
+    readonly NotifyIcon _tray;
+    readonly ContextMenuStrip _menu;
+    readonly ToolStripMenuItem _searchMenuItem;
+    readonly HotkeyWindow _hotkeyWindow;
+    readonly SearchForm _searchForm;
+    AppConfig _config;
+    Catalog _catalog;
+    IndexService _service;
+    bool _settingsOpen;
+
+    public TrayApp(string dataDirectory, FileLog log)
+    {
+        _dataDirectory = dataDirectory;
+        _configPath = Path.Combine(dataDirectory, "config.json");
+        _log = log;
+
+        string? configError = null;
+        bool firstRun = !File.Exists(_configPath);
+        try
+        {
+            _config = AppConfig.Load(_configPath);
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        {
+            _config = new AppConfig();
+            configError = e.Message;
+        }
+        UiText.SetLanguage(_config.Language);
+
+        StartIndexing(out _catalog, out _service);
+
+        _searchForm = new SearchForm(() => _catalog, () => _service.RefreshNow(), _log);
+        _ = _searchForm.Handle;         // create the window now, hidden: the shortcut only has to show it
+        _catalog.Changed += OnCatalogChanged;
+
+        _searchMenuItem = new ToolStripMenuItem(SearchMenuText(), null, (_, _) => _searchForm.ShowSearch());
+        _menu = new ContextMenuStrip();
+        _menu.Items.Add(_searchMenuItem);
+        _menu.Items.Add(new ToolStripMenuItem(UiText.Get("Tray.Refresh"), null, (_, _) => _service.RefreshNow()));
+        _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add(new ToolStripMenuItem(UiText.Get("Tray.Settings"), null, (_, _) => ShowSettings(false)));
+        _menu.Items.Add(new ToolStripMenuItem(UiText.Get("Tray.OpenDataFolder"), null, (_, _) => Shell.Open(_dataDirectory)));
+        _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add(new ToolStripMenuItem(UiText.Get("Tray.Exit"), null, (_, _) => ExitThread()));
+
+        _tray = new NotifyIcon
+        {
+            Icon = SystemIcons.Application,
+            Text = UiText.Get("App.Name"),
+            ContextMenuStrip = _menu,
+            Visible = true,
+        };
+        _tray.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) _searchForm.ShowSearch();
+        };
+
+        _hotkeyWindow = new HotkeyWindow();
+        _hotkeyWindow.Pressed += (_, _) => _searchForm.ToggleSearch();
+        bool hotkeyOk = RegisterHotkey();
+
+        // Messages and the first-run settings window wait until the message loop is running.
+        Action afterStart = () =>
+        {
+            if (configError is not null)
+                MessageBox.Show(UiText.Format("Error.ConfigUnreadable", configError), UiText.Get("App.Name"),
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (!hotkeyOk) ShowHotkeyProblem();
+            if (_config.Roots.Count == 0) ShowSettings(firstRun);
+        };
+        _searchForm.BeginInvoke(afterStart);
+    }
+
+    string SearchMenuText() => UiText.Format("Tray.Search", _config.Hotkey);
+
+    void StartIndexing(out Catalog catalog, out IndexService service)
+    {
+        var filter = new NameFilter(_config.ExcludeNames);
+        List<RootConfig> roots = _config.Roots;
+        Action<string> log = _log.Write;
+        try
+        {
+            catalog = new Catalog(roots, _dataDirectory, filter, null, null, log);
+        }
+        catch (ArgumentException)
+        {
+            // A configuration edited by hand with invalid roots: start without archives; Settings explains why.
+            _log.Write("configuration has invalid roots");
+            roots = [];
+            catalog = new Catalog(roots, _dataDirectory, filter, null, null, log);
+        }
+        catalog.LoadSaved();
+        var options = new IndexServiceOptions
+        {
+            MinScanInterval = TimeSpan.FromMinutes(Math.Max(1, _config.MinScanIntervalMinutes)),
+        };
+        service = new IndexService(catalog, roots, filter, options, log);
+        service.Start();
+    }
+
+    void RestartIndexing()
+    {
+        _catalog.Changed -= OnCatalogChanged;
+        _service.Dispose();
+        StartIndexing(out _catalog, out _service);
+        _catalog.Changed += OnCatalogChanged;
+        _searchForm.CatalogReplaced();
+    }
+
+    // Called on scan threads: the form moves the work to the user interface thread.
+    void OnCatalogChanged() => _searchForm.NotifyCatalogChanged();
+
+    bool RegisterHotkey()
+    {
+        _hotkeyWindow.Unregister();
+        return Hotkey.TryParse(_config.Hotkey, out var hotkey) && _hotkeyWindow.Register(hotkey);
+    }
+
+    void ShowHotkeyProblem() =>
+        MessageBox.Show(UiText.Format("Error.HotkeyInUse", _config.Hotkey), UiText.Get("App.Name"),
+            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
+    void ShowSettings(bool firstRun)
+    {
+        if (_settingsOpen) return;
+        _settingsOpen = true;
+        try
+        {
+            using var form = new SettingsForm(_config, firstRun || Shell.IsAutostartEnabled());
+            if (form.ShowDialog() != DialogResult.OK) return;
+
+            _config = form.Result;
+            try
+            {
+                _config.Save(_configPath);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(UiText.Get("Error.Settings.Save"), UiText.Get("App.Name"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            Shell.SetAutostart(form.Autostart);
+            RestartIndexing();
+            _searchMenuItem.Text = SearchMenuText();
+            if (!RegisterHotkey()) ShowHotkeyProblem();
+        }
+        finally
+        {
+            _settingsOpen = false;
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _tray.Visible = false;
+            _tray.Dispose();
+            _hotkeyWindow.Dispose();
+            _catalog.Changed -= OnCatalogChanged;
+            _service.Dispose();
+            _searchForm.Dispose();
+            _menu.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}

@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FolderLeap.App/FolderLeap.App.csproj" />
+    <Project Path="src/FolderLeap.Core/FolderLeap.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FolderLeap.Core.Tests/FolderLeap.Core.Tests.csproj" />
+  </Folder>
+  <Folder Name="/bench/">
+    <Project Path="bench/FolderLeap.Bench/FolderLeap.Bench.csproj" />
+  </Folder>
+</Solution>

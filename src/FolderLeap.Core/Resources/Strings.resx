@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="App.Name" xml:space="preserve">
+    <value>FolderLeap</value>
+  </data>
+  <data name="Tray.Search" xml:space="preserve">
+    <value>Search ({0})</value>
+  </data>
+  <data name="Tray.Refresh" xml:space="preserve">
+    <value>Refresh now</value>
+  </data>
+  <data name="Tray.Settings" xml:space="preserve">
+    <value>Settings…</value>
+  </data>
+  <data name="Tray.OpenDataFolder" xml:space="preserve">
+    <value>Open data folder</value>
+  </data>
+  <data name="Tray.Exit" xml:space="preserve">
+    <value>Exit</value>
+  </data>
+  <data name="Search.Hint" xml:space="preserve">
+    <value>Enter: go   →: content   Ctrl+Enter: Explorer   Ctrl+C: copy   Ctrl+Shift+C: copy path   F5: refresh   Esc</value>
+  </data>
+  <data name="Search.HintContent" xml:space="preserve">
+    <value>←: back to results   Enter: go   Ctrl+C: copy   Esc</value>
+  </data>
+  <data name="Search.NoResults" xml:space="preserve">
+    <value>No results</value>
+  </data>
+  <data name="Search.ResultsFor" xml:space="preserve">
+    <value>Results for: {0}</value>
+  </data>
+  <data name="Search.ContentOf" xml:space="preserve">
+    <value>Content of: {0}</value>
+  </data>
+  <data name="Search.EmptyFolder" xml:space="preserve">
+    <value>This folder is empty</value>
+  </data>
+  <data name="Search.Reading" xml:space="preserve">
+    <value>Reading…</value>
+  </data>
+  <data name="Search.Copied" xml:space="preserve">
+    <value>Copied</value>
+  </data>
+  <data name="Search.PathCopied" xml:space="preserve">
+    <value>Path copied</value>
+  </data>
+  <data name="Error.CannotOpen" xml:space="preserve">
+    <value>Cannot open this item. It may have been moved or the archive is not reachable.</value>
+  </data>
+  <data name="Error.CannotRead" xml:space="preserve">
+    <value>Cannot read this folder.</value>
+  </data>
+  <data name="Error.Clipboard" xml:space="preserve">
+    <value>The clipboard is busy. Try again.</value>
+  </data>
+  <data name="Error.HotkeyInUse" xml:space="preserve">
+    <value>The shortcut {0} is already used by another program. Choose another one in Settings.</value>
+  </data>
+  <data name="Error.ConfigUnreadable" xml:space="preserve">
+    <value>The settings file cannot be read and has been left untouched. Default settings are used until you save new ones.
+
+{0}</value>
+  </data>
+  <data name="Error.AlreadyRunning" xml:space="preserve">
+    <value>FolderLeap is already running: look for its icon near the clock.</value>
+  </data>
+  <data name="Error.Settings.Save" xml:space="preserve">
+    <value>The settings could not be saved.</value>
+  </data>
+  <data name="Status.NoRoots" xml:space="preserve">
+    <value>No archive configured: open Settings from the icon near the clock.</value>
+  </data>
+  <data name="Status.Unavailable" xml:space="preserve">
+    <value>{0}: not reachable</value>
+  </data>
+  <data name="Status.UnavailableWithIndex" xml:space="preserve">
+    <value>{0}: not reachable, index from {1} ago</value>
+  </data>
+  <data name="Status.DropNotConfirmed" xml:space="preserve">
+    <value>{0}: many items seem to be missing, checking again</value>
+  </data>
+  <data name="Status.EmptyNotAccepted" xml:space="preserve">
+    <value>{0}: found empty, the previous index is kept</value>
+  </data>
+  <data name="Status.FirstScan" xml:space="preserve">
+    <value>{0}: first scan in progress</value>
+  </data>
+  <data name="Status.FailedFolders" xml:space="preserve">
+    <value>{0}: {1} folders could not be read</value>
+  </data>
+  <data name="Age.LessThanMinute" xml:space="preserve">
+    <value>less than a minute</value>
+  </data>
+  <data name="Age.Minutes" xml:space="preserve">
+    <value>{0} min</value>
+  </data>
+  <data name="Age.Hours" xml:space="preserve">
+    <value>{0} h</value>
+  </data>
+  <data name="Age.Days" xml:space="preserve">
+    <value>{0} d</value>
+  </data>
+  <data name="Settings.Title" xml:space="preserve">
+    <value>FolderLeap settings</value>
+  </data>
+  <data name="Settings.Roots" xml:space="preserve">
+    <value>Archives to index</value>
+  </data>
+  <data name="Settings.Add" xml:space="preserve">
+    <value>Add folder…</value>
+  </data>
+  <data name="Settings.Remove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="Settings.Name" xml:space="preserve">
+    <value>Name shown (searchable):</value>
+  </data>
+  <data name="Settings.PickFolder" xml:space="preserve">
+    <value>Choose the folder to index</value>
+  </data>
+  <data name="Settings.Hotkey" xml:space="preserve">
+    <value>Shortcut (for example Ctrl+Shift+Space):</value>
+  </data>
+  <data name="Settings.Language" xml:space="preserve">
+    <value>Language:</value>
+  </data>
+  <data name="Settings.Language.Auto" xml:space="preserve">
+    <value>Same as Windows</value>
+  </data>
+  <data name="Settings.Autostart" xml:space="preserve">
+    <value>Start with Windows</value>
+  </data>
+  <data name="Settings.Ok" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="Settings.Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Settings.LanguageNote" xml:space="preserve">
+    <value>A language change applies at the next start.</value>
+  </data>
+  <data name="Problem.root.id.invalid" xml:space="preserve">
+    <value>An archive has an invalid identifier.</value>
+  </data>
+  <data name="Problem.root.id.duplicate" xml:space="preserve">
+    <value>Two archives have the same identifier.</value>
+  </data>
+  <data name="Problem.root.label.empty" xml:space="preserve">
+    <value>Every archive needs a name.</value>
+  </data>
+  <data name="Problem.root.label.duplicate" xml:space="preserve">
+    <value>Two archives have the same name.</value>
+  </data>
+  <data name="Problem.root.path.invalid" xml:space="preserve">
+    <value>An archive has an invalid folder path.</value>
+  </data>
+  <data name="Problem.root.nested" xml:space="preserve">
+    <value>An archive cannot be inside another one.</value>
+  </data>
+  <data name="Problem.hotkey.invalid" xml:space="preserve">
+    <value>The shortcut is not valid. Use one or more of Ctrl, Alt, Shift, Win plus one key, for example Ctrl+Shift+Space.</value>
+  </data>
+  <data name="Problem.hotkey.altgr" xml:space="preserve">
+    <value>Ctrl+Alt is the same as AltGr on many keyboards and would trigger while typing. Choose another shortcut.</value>
+  </data>
+  <data name="Problem.minScanIntervalMinutes.invalid" xml:space="preserve">
+    <value>The scan interval must be at least 1 minute.</value>
+  </data>
+</root>

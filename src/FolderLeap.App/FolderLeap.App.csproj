@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Windows only. It cannot be built on Linux or macOS: build Core, the tests and the benchmark there. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>FolderLeap.App</RootNamespace>
+    <AssemblyName>FolderLeap</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Keep only the Italian satellite resources next to the neutral (English) ones. -->
+    <SatelliteResourceLanguages>it</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\FolderLeap.Core\FolderLeap.Core.csproj" />
+  </ItemGroup>
+</Project>

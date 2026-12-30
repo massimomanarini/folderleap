@@ -84,6 +84,33 @@ public static class CatalogTests
             Check.True(status.IndexTimeUtc is not null && status.LastScanDuration is not null, "times are reported");
         });
 
+        runner.Test("rows for the search window", () =>
+        {
+            using var world = new World();
+            var catalog = world.NewCatalog();
+            catalog.Scan("clienti");
+            catalog.Scan("progetti");
+
+            var list = ResultBuilder.Search(catalog.Current, "rossi fatutre", 50);
+            Check.Equal("rossi fatture", list.CorrectedQuery);
+            var row = list.Items[0];
+            Check.Equal("Fatture", row.Name);
+            Check.True(row.IsDirectory, "folder");
+            Check.Equal(world.Temp.PathOf("clienti/Rossi/Fatture"), row.FullPath);
+            Check.Sequence(["Clienti", "Rossi", "Fatture"], row.DisplayParts, "with two roots the label is shown");
+
+            var content = ResultBuilder.FolderContent(catalog.Scanner, row.FullPath);
+            Check.Sequence(["2024"], content.Select(i => i.Name));
+            Check.Equal(world.Temp.PathOf("clienti/Rossi/Fatture/2024"), content[0].FullPath);
+            Check.True(content[0].IsDirectory, "folder");
+
+            var single = new Catalog([world.Clienti], world.Data, NameFilter.None);
+            single.Scan("clienti");
+            Check.Sequence(["Rossi", "Fatture"], ResultBuilder.Search(single.Current, "rossi fatture", 5).Items[0].DisplayParts,
+                "with one root the label is not shown");
+            Check.Equal(0, ResultBuilder.Search(single.Current, "", 5).Items.Count);
+        });
+
         runner.Test("an unreachable root keeps its index while the others keep updating", () =>
         {
             using var world = new World();

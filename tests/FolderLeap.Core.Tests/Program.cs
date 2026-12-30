@@ -12,5 +12,6 @@ OracleTests.Register(runner);
 ConfigTests.Register(runner);
 SnapshotTests.Register(runner);
 ScannerTests.Register(runner);
+PresentationTests.Register(runner);
 CatalogTests.Register(runner);
 return runner.Finish();

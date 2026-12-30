@@ -74,14 +74,22 @@ public sealed class CatalogView
         return IsRoot(id) ? root.Path : Path.Join(root.Path, Index.RelativePathOf(id, Path.DirectorySeparatorChar));
     }
 
-    /// <summary>Path for display: labels and names joined by <paramref name="separator"/>.</summary>
-    public string DisplayPathOf(int id, string separator, bool includeRootLabel)
+    /// <summary>
+    /// Names from the root label down to the entry. Without <paramref name="includeRootLabel"/> the label
+    /// is left out, unless the entry is the root itself.
+    /// </summary>
+    public List<string> DisplayPartsOf(int id, bool includeRootLabel)
     {
-        var parts = new Stack<string>();
+        var parts = new List<string>();
         for (int e = id; e >= 0; e = Index.GetParent(e))
-            if (includeRootLabel || Index.GetParent(e) >= 0 || e == id) parts.Push(Index.GetName(e));
-        return string.Join(separator, parts);
+            if (includeRootLabel || Index.GetParent(e) >= 0 || e == id) parts.Add(Index.GetName(e));
+        parts.Reverse();
+        return parts;
     }
+
+    /// <summary>Path for display: labels and names joined by <paramref name="separator"/>.</summary>
+    public string DisplayPathOf(int id, string separator, bool includeRootLabel) =>
+        string.Join(separator, DisplayPartsOf(id, includeRootLabel));
 }
 
 /// <summary>
