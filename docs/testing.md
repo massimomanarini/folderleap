@@ -6,9 +6,9 @@ Guida pratica per chi ha un PC Windows 11 con l'SDK di .NET 10 e vuole verificar
 
 | Parte | Stato |
 |---|---|
-| `FolderLeap.Core` (ricerca, scansione, indice salvato, aggiornamento, testi) | Compilato ed eseguito su Linux: 123 test passati, 1 saltato |
+| `FolderLeap.Core` (ricerca, scansione, indice salvato, aggiornamento, testi) | Compilato ed eseguito su Linux: tutti i test passati, 1 saltato |
 | Benchmark | Eseguito su Linux |
-| `FolderLeap.App` (finestra, tray, scorciatoia, impostazioni, icona) | **Scritto senza poterlo compilare.** Il primo `dotnet build` su Windows è la sua prima vera verifica: possono uscire errori di compilazione |
+| `FolderLeap.App` (finestra, tray, scorciatoia, impostazioni, icona) | Scritto su Linux, dove non si può compilare. **Compilato e avviato su Windows il 30/12/2026**: funziona. I controlli della sezione 6 non sono ancora stati riportati uno per uno |
 
 Se un comando dà errore, copiare l'intero messaggio: serve così com'è per correggere.
 
@@ -51,7 +51,7 @@ dotnet run -c Release --project tests/FolderLeap.Core.Tests
 **Atteso:** una riga `PASS` per ogni test e in fondo qualcosa come
 
 ```
-123 passed, 0 failed, 1 skipped, 4.0 s
+127 passed, 0 failed, 1 skipped, 6.5 s
 ```
 
 - Conta `0 failed`. Con un test fallito compare `FAIL`, il motivo, e in fondo l'elenco `FAILED: ...`.
@@ -203,7 +203,7 @@ Premere `Ctrl+Shift+Space` da un programma qualsiasi (per esempio dal Blocco not
 
 | # | Cosa fare | Risultato atteso |
 |---|---|---|
-| 27 | Creare in Esplora risorse `Clienti\Neri\Contratti`, attendere qualche secondo, cercare `neri` | La cartella si trova senza fare nulla (entro 15 secondi circa). Se non compare, premere F5 nella finestra di ricerca e riprovare: annotare quale dei due casi |
+| 27 | Creare in Esplora risorse `Clienti\Neri\Contratti`, attendere qualche secondo, cercare `neri` | La cartella si trova senza fare nulla (entro 15 secondi circa, con questa cartella di prova; su un archivio grande l'attesa è 20 volte la durata di una scansione, vedi `spec.md`, sezione 5). Se non compare, premere F5 nella finestra di ricerca e riprovare: annotare quale dei due casi |
 | 28 | Uscire dal programma (menu → Esci) e riavviarlo; cercare subito `rossi` | I risultati ci sono subito: arrivano dall'indice salvato |
 | 29 | Rinominare `FolderLeapProva\Progetti` in `ProgettiX`, premere F5, cercare `rossi contratti` | Progetti › Rossi › Contratti c'è ancora. In basso: "Progetti: non raggiungibile, indice di … fa". Invio su quella riga: messaggio "Impossibile aprire" |
 | 30 | Nel frattempo creare `Clienti\Verdi`, F5, cercare `verdi` | Si trova: l'altro archivio continua ad aggiornarsi |

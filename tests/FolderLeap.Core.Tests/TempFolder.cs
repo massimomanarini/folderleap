@@ -43,12 +43,15 @@ public sealed class TempFolder : IDisposable
     }
 }
 
-/// <summary>Wraps a lister and makes chosen folders fail, to simulate network and permission errors.</summary>
+/// <summary>Wraps a lister and makes chosen folders fail or answer slowly, to simulate network and permission problems.</summary>
 public sealed class FaultyLister(IDirectoryLister inner) : IDirectoryLister
 {
     public Dictionary<string, Func<Exception>> Failures { get; } = new(StringComparer.Ordinal);
 
     public HashSet<string> Missing { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Folders that take this long to answer, to simulate a slow archive.</summary>
+    public Dictionary<string, TimeSpan> Delays { get; } = new(StringComparer.Ordinal);
 
     public int Calls { get; private set; }
 
@@ -57,6 +60,7 @@ public sealed class FaultyLister(IDirectoryLister inner) : IDirectoryLister
     public IEnumerable<DirectoryItem> List(string path)
     {
         Calls++;
+        if (Delays.TryGetValue(path, out var delay)) Thread.Sleep(delay);
         if (Failures.TryGetValue(path, out var failure)) throw failure();
         return inner.List(path);
     }

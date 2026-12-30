@@ -7,7 +7,7 @@ Ricerca istantanea di cartelle e file per Windows 11: scorciatoia, due parole, I
 - **Licenza:** Apache License 2.0, repository pubblico
 - **Descrizione breve (GitHub):** *Instant folder and file search for Windows. Type two words, land in the right folder, from any app.*
 
-Stato: 30/12/2026, versione 3. Rispetto alla versione 2: revisione del progetto, tappe 1 e 2 realizzate e provate, tappa 3 scritta ma non ancora compilata (sezione 10).
+Stato: 30/12/2026, versione 3. Rispetto alla versione 2: revisione del progetto, tappe 1 e 2 realizzate e provate, tappa 3 compilata e avviata su Windows (sezione 10).
 
 ---
 
@@ -210,7 +210,9 @@ Gli identificativi dei risultati valgono per **una** versione dell'indice. Chi c
 1. **All'avvio** carica gli `index-<id>.bin` e si può cercare subito; poi parte una scansione completa di ogni archivio.
 2. **Scansione periodica** con intervallo adattivo per archivio: `max(minScanIntervalMinutes, 20 × durata dell'ultima scansione)`, così non occupa mai più del 5% circa del tempo.
 3. **Contenuto di una cartella:** quando l'utente apre una cartella nei risultati (→), il programma la rilegge al momento. Ciò che si vede dentro è quindi sempre attuale, anche se l'indice non lo è ancora.
-4. **`FileSystemWatcher`** come accelerazione: una notifica di creazione, eliminazione o rinomina **anticipa la scansione completa** di quell'archivio. Gli eventi si raggruppano per 2 secondi, e una scansione da notifica non parte prima di 10 secondi (o due volte la durata dell'ultima) dalla fine della precedente. Le notifiche su nomi esclusi si ignorano. In caso di errore o overflow del buffer: scansione completa e nuovo watcher.
+4. **`FileSystemWatcher`** come accelerazione: una notifica di creazione, eliminazione o rinomina **anticipa la scansione completa** di quell'archivio. Gli eventi si raggruppano per 2 secondi. Una scansione da notifica rispetta **lo stesso limite di tempo delle scansioni periodiche**: non parte prima di `max(10 secondi, 20 × durata dell'ultima scansione)` dalla fine della precedente. Si ignorano le notifiche su nomi esclusi e quelle che vengono dalla cartella dei dati di FolderLeap (`%LOCALAPPDATA%\FolderLeap`), quando si trova dentro un archivio: altrimenti ogni scansione, salvando l'indice, provocherebbe la successiva. La cartella resta comunque nell'indice come ogni altra. In caso di errore o overflow del buffer: scansione completa e nuovo watcher.
+
+   Il limite conta soprattutto sugli archivi grandi e sempre in movimento. Provato il 30/12/2026 indicizzando un intero disco di sistema (circa 680.000 elementi, 32 secondi per scansione): con la regola precedente, due volte la durata, il programma passava a scansionare circa un terzo del tempo. Ora, su un archivio così, tra una scansione e l'altra passano almeno 10-11 minuti, e una modifica può comparire nei risultati con quel ritardo; il contenuto di una cartella aperta con → è sempre attuale, e F5 scansiona subito. Dopo una prima scansione più lenta del solito (a freddo), l'attesa si calcola su quella: si corregge da sola alla scansione successiva.
 5. **"Aggiorna ora"** nel menu e con F5.
 
 Se una scansione trova esattamente gli stessi elementi, l'indice in memoria non si tocca e il file non si riscrive.
@@ -413,13 +415,13 @@ Obiettivi da verificare, non misure.
 |---|---|---|---|
 | 1 | Core: indice, ricerca, test, benchmark | Tutti i test dell'Appendice B passano | **Fatta e provata** (Linux) |
 | 2 | Scansione, più archivi, indice salvato, aggiornamento | Scollegando un archivio il suo indice resta e gli altri continuano ad aggiornarsi | **Fatta e provata** (Linux, con cartelle temporanee). Da ripetere su Windows e su archivi veri |
-| 3 | Finestra, tray, scorciatoia, impostazioni, apertura in Esplora risorse, copia | **Prima versione usabile: farla provare qui** | **Scritta, mai compilata né eseguita.** Si compila e si prova su Windows seguendo `docs/testing.md` |
+| 3 | Finestra, tray, scorciatoia, impostazioni, apertura in Esplora risorse, copia | **Prima versione usabile: farla provare qui** | **Compilata e avviata su Windows** dal titolare il 30/12/2026 (SDK 10.0.405): funziona, la ricerca è veloce. I controlli di `docs/testing.md` non sono ancora stati riportati uno per uno |
 | 4 | Trascinamento e aggancio Apri/Salva | Tabella di compatibilità compilata; il nome proposto in Salva non cambia mai | Da fare |
 | 5 | Uso recente, precaricamento, cartella di appoggio | Obiettivi della sezione 8 misurati su un PC reale | Da fare |
 | 6 | Distribuzione: installer, firma, aggiornamenti, README | Installazione pulita su un PC senza strumenti di sviluppo | Da fare |
 
 ### Cosa manca alla tappa 3 rispetto alla sezione 6
-Rinviato di proposito, per tenere piccola la parte che non si è potuta compilare:
+Rinviato di proposito, per tenere piccola la parte che non si può provare in automatico:
 - parole trovate in evidenza: le cartelle sono in grassetto, i file in carattere normale;
 - icone per tipo di file nelle righe (regola 2 della sezione 5);
 - tema scuro;
@@ -449,7 +451,7 @@ dotnet publish src/FolderLeap.App -c Release -r win-x64 --self-contained true `
 - Non usare `PublishTrimmed` né `PublishAot`: con WinForms non sono una strada supportata.
 - Il progetto non usa pacchetti NuGet. La pubblicazione `--self-contained` scarica però da nuget.org i componenti di .NET da includere nell'eseguibile: serve la rete.
 
-**Cosa è stato provato davvero.** Core, test e benchmark sono stati compilati ed eseguiti su Linux. Il progetto App è stato scritto senza poterlo compilare: va considerato non verificato finché non passa i controlli di `docs/testing.md` su un PC Windows.
+**Cosa è stato provato davvero.** Core, test e benchmark sono compilati ed eseguiti su Linux a ogni modifica. Il progetto App è stato scritto su Linux, dove non si può compilare; il titolare lo ha compilato e avviato su Windows il 30/12/2026. I controlli manuali di `docs/testing.md` non sono ancora stati riportati uno per uno: fino ad allora le singole funzioni dell'App vanno considerate non verificate.
 
 ---
 

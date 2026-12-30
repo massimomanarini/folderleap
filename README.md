@@ -4,7 +4,7 @@
 
 Instant folder and file search for Windows. Type two words, land in the right folder, from any app.
 
-> **Status: early development, no release yet.** The core (search engine, scanning, saved index, background refresh) is implemented and covered by tests. The Windows app (search window, tray icon, hotkey, settings) is written but still has to be verified on Windows. Open/Save dialog integration and drag and drop are not there yet. The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
+> **Status: early development, no release yet.** The core (search engine, scanning, saved index, background refresh) is implemented and covered by tests. The Windows app (search window, tray icon, hotkey, settings) builds and runs on Windows 11; its manual checklist has not been completed yet. Open/Save dialog integration and drag and drop are not there yet. The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
 
 ## The idea
 

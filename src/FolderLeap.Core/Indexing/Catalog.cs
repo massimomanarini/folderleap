@@ -153,6 +153,9 @@ public sealed class Catalog
 
     public IReadOnlyList<string> RootIds => _roots.Select(r => r.Config.Id).ToArray();
 
+    /// <summary>Folder where the index files are written.</summary>
+    public string DataDirectory => _dataDirectory;
+
     public string IndexFilePath(string rootId) => Path.Combine(_dataDirectory, $"index-{rootId}.bin");
 
     public List<RootStatus> GetStatuses()

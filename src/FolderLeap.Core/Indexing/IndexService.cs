@@ -11,10 +11,28 @@ public sealed class IndexServiceOptions
     /// <summary>File system notifications are collected for this long before a scan starts.</summary>
     public TimeSpan WatcherDebounce { get; set; } = TimeSpan.FromSeconds(2);
 
-    /// <summary>A scan started by notifications never begins sooner than this after the previous one ended.</summary>
+    /// <summary>
+    /// A scan started by notifications never begins sooner than this after the previous one ended,
+    /// and never sooner than <see cref="IntervalFactor"/> times the duration of that scan.
+    /// </summary>
     public TimeSpan WatcherMinGap { get; set; } = TimeSpan.FromSeconds(10);
 
     public bool UseWatchers { get; set; } = true;
+
+    /// <summary>Time to wait after a scan before the next periodic one.</summary>
+    public TimeSpan PeriodicInterval(TimeSpan lastScanDuration) => Longest(MinScanInterval, Budget(lastScanDuration));
+
+    /// <summary>
+    /// Shortest time between the end of a scan and the start of one triggered by notifications.
+    /// It follows the same budget as periodic scans: on a root where something always changes,
+    /// scanning still takes at most one part in <see cref="IntervalFactor"/> of the time.
+    /// </summary>
+    public TimeSpan NotificationGap(TimeSpan lastScanDuration) => Longest(WatcherMinGap, Budget(lastScanDuration));
+
+    TimeSpan Budget(TimeSpan lastScanDuration) =>
+        lastScanDuration <= TimeSpan.Zero ? TimeSpan.Zero : lastScanDuration * Math.Max(1, IntervalFactor);
+
+    static TimeSpan Longest(TimeSpan a, TimeSpan b) => a > b ? a : b;
 }
 
 /// <summary>
@@ -27,7 +45,7 @@ public sealed class IndexService : IDisposable
     sealed class Worker
     {
         public required string RootId;
-        public required string Path;
+        public required string RootPath;
         public Thread? Thread;
         public readonly AutoResetEvent Refresh = new(false);
         public readonly AutoResetEvent Dirty = new(false);
@@ -37,6 +55,7 @@ public sealed class IndexService : IDisposable
     readonly Catalog _catalog;
     readonly IndexServiceOptions _options;
     readonly NameFilter _filter;
+    readonly string _dataDirectory;
     readonly Action<string> _log;
     readonly ManualResetEvent _stop = new(false);
     readonly CancellationTokenSource _cancel = new();
@@ -51,9 +70,10 @@ public sealed class IndexService : IDisposable
         ArgumentNullException.ThrowIfNull(filter);
         _catalog = catalog;
         _filter = filter;
+        _dataDirectory = Path.GetFullPath(catalog.DataDirectory);
         _options = options ?? new IndexServiceOptions();
         _log = log ?? (_ => { });
-        foreach (var root in roots) _workers.Add(new Worker { RootId = root.Id, Path = root.Path });
+        foreach (var root in roots) _workers.Add(new Worker { RootId = root.Id, RootPath = root.Path });
     }
 
     /// <summary>Starts the background threads. Each root is scanned at once.</summary>
@@ -108,14 +128,13 @@ public sealed class IndexService : IDisposable
             }
 
             long scanEnd = Environment.TickCount64;
-            var interval = TimeSpan.FromTicks(Math.Max(_options.MinScanInterval.Ticks, duration.Ticks * _options.IntervalFactor));
-            int signal = WaitHandle.WaitAny(handles, interval);
+            int signal = WaitHandle.WaitAny(handles, _options.PeriodicInterval(duration));
             if (signal == 0) return;
             if (signal != 2) continue;      // timeout or explicit refresh: scan now
 
-            // Notifications: let them settle, and do not scan again too soon after the last scan.
-            var gap = TimeSpan.FromTicks(Math.Max(_options.WatcherMinGap.Ticks, duration.Ticks * 2));
-            long earliest = scanEnd + (long)gap.TotalMilliseconds;
+            // Notifications: let them settle, and stay within the same time budget as periodic scans.
+            // An explicit refresh cuts the wait short.
+            long earliest = scanEnd + (long)_options.NotificationGap(duration).TotalMilliseconds;
             long wait = Math.Max((long)_options.WatcherDebounce.TotalMilliseconds, earliest - Environment.TickCount64);
             if (WaitHandle.WaitAny([_stop, worker.Refresh], TimeSpan.FromMilliseconds(wait)) == 0) return;
         }
@@ -126,17 +145,17 @@ public sealed class IndexService : IDisposable
         if (!_options.UseWatchers || worker.Watcher is not null) return;
         try
         {
-            if (!Directory.Exists(worker.Path)) return;
-            var watcher = new FileSystemWatcher(worker.Path)
+            if (!Directory.Exists(worker.RootPath)) return;
+            var watcher = new FileSystemWatcher(worker.RootPath)
             {
                 IncludeSubdirectories = true,
                 // Only names matter: content and timestamp changes are not reported at all.
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName,
                 InternalBufferSize = 64 * 1024,
             };
-            watcher.Created += (_, e) => OnChange(worker, e.Name);
-            watcher.Deleted += (_, e) => OnChange(worker, e.Name);
-            watcher.Renamed += (_, e) => { OnChange(worker, e.OldName); OnChange(worker, e.Name); };
+            watcher.Created += (_, e) => OnChange(worker, e.FullPath);
+            watcher.Deleted += (_, e) => OnChange(worker, e.FullPath);
+            watcher.Renamed += (_, e) => { OnChange(worker, e.OldFullPath); OnChange(worker, e.FullPath); };
             watcher.Error += (_, _) => OnWatcherError(worker, watcher);
             watcher.EnableRaisingEvents = true;
             worker.Watcher = watcher;
@@ -148,10 +167,26 @@ public sealed class IndexService : IDisposable
         }
     }
 
-    void OnChange(Worker worker, string? relativePath)
+    /// <summary>
+    /// Tells the service that something was created, deleted or renamed under a root, as a file system
+    /// notification does: the next scan of that root is brought forward. Ignored when the path has an
+    /// excluded name or lies in FolderLeap's own data folder. Null means "something, somewhere".
+    /// </summary>
+    public void ReportChange(string rootId, string? fullPath)
+    {
+        foreach (var worker in _workers)
+            if (worker.RootId == rootId) OnChange(worker, fullPath);
+    }
+
+    void OnChange(Worker worker, string? fullPath)
     {
         if (_disposed) return;
-        if (relativePath is not null && _filter.IsExcluded(Path.GetFileName(relativePath.AsSpan()))) return;
+        if (fullPath is not null)
+        {
+            if (_filter.IsExcluded(Path.GetFileName(fullPath.AsSpan()))) return;
+            // The program's own index and log files: reacting to them would make every scan cause the next one.
+            if (PathScope.Contains(_dataDirectory, fullPath)) return;
+        }
         worker.Dirty.Set();
     }
 
