@@ -10,11 +10,11 @@ Instant folder and file search for Windows. Type two words, land in the right fo
 
 ![Attaching a file in Gmail: the file dialog opens, two words in FolderLeap, Enter, and the dialog is in the right folder](docs/images/demo.gif)
 
-> **Status: early development, usable, no release yet.** Search, tray icon, hotkey, settings, Open and Save dialogs, and drag and drop work on Windows 11. Old-style file dialogs and folder pickers are not driven: FolderLeap copies the path for you to paste. What has been tested with which program is in the [compatibility table](docs/compatibility.md). The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
+> **Status: first public preview (0.1.0).** Search, tray icon, hotkey, settings, Open and Save dialogs, and drag and drop work on Windows 11. Old-style file dialogs and folder pickers are not driven: FolderLeap copies the path for you to paste. What has been tested with which program is in the [compatibility table](docs/compatibility.md). The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
 
 ## Download
 
-Installers and zip files are published on the [Releases page](https://github.com/massimomanarini/folderleap/releases). If that page lists no release yet, none has been published: build from source as described under [Built with](#built-with).
+**[Download FolderLeap for Windows](https://github.com/massimomanarini/folderleap/releases)**, from the Releases page. Take one of the two:
 
 - **Setup** (`FolderLeap-<version>-setup.exe`): installs for the current user, no administrator rights needed.
 - **Zip** (`FolderLeap-<version>-win-x64.zip`): the program alone, runs from any folder.
