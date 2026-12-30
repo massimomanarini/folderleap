@@ -103,9 +103,15 @@ folderleap/
     FolderLeap.Core.Tests/   programma da console che esegue i test
   bench/
     FolderLeap.Bench/        archivio sintetico
+  installer/
+    folderleap.iss       installer per utente (Inno Setup)
+  .github/workflows/
+    ci.yml               test e compilazione a ogni push
+    release.yml          bozza di rilascio a ogni tag v…
   docs/
     spec.md              questo file
     testing.md           come compilare, provare e controllare a mano
+    releasing.md         come pubblicare una versione
     compatibility.md     da creare con i risultati delle verifiche della sezione 3
 ```
 
@@ -119,6 +125,8 @@ folderleap/
 - **`.slnx` invece di `.sln`.** È il formato predefinito di .NET 10: poche righe di XML leggibili, senza identificativi casuali, quindi senza conflitti nei merge. Lo aprono la riga di comando e Visual Studio 2022 17.13 o successivo.
 - **Test senza framework.** `FolderLeap.Core.Tests` è un normale programma da console, senza xUnit né altri pacchetti: è una scelta voluta. Si compila ed esegue ovunque ci sia l'SDK, anche senza rete, e restituisce codice 0 se tutto passa, 1 altrimenti. Per questo **`dotnet test` non si usa**: i comandi sono nella sezione 11.
 - **Avvisi come errori solo in Core**, con `AnalysisLevel` fissato a 10.0: un SDK più recente non può far fallire la compilazione per regole nuove. Nessun `global.json`: va bene qualsiasi SDK 10.
+- **Versione in un solo punto**: `<Version>` in `Directory.Build.props`. Da lì la leggono il programma (scheda Informazioni), i nomi dei file e l'installer; il flusso di rilascio rifiuta un tag che non corrisponde.
+- **Dati sull'autore in un solo punto**: `AppInfo` in Core. Il programma li mostra nella scheda Informazioni e apre i collegamenti solo su clic, passando l'indirizzo a Windows; da solo non si collega a nulla.
 - **Il progetto App è solo per Windows.** Su Linux o macOS si compilano Core, test e benchmark uno per uno; la soluzione intera lì fallisce perché contiene l'App.
 
 ### File locali, in `%LOCALAPPDATA%\FolderLeap\`
@@ -418,7 +426,7 @@ Obiettivi da verificare, non misure.
 | 3 | Finestra, tray, scorciatoia, impostazioni, apertura in Esplora risorse, copia | **Prima versione usabile: farla provare qui** | **Compilata e avviata su Windows** dal titolare il 30/12/2026 (SDK 10.0.405): funziona, la ricerca è veloce. I controlli di `docs/testing.md` non sono ancora stati riportati uno per uno |
 | 4 | Trascinamento e aggancio Apri/Salva | Tabella di compatibilità compilata; il nome proposto in Salva non cambia mai | Da fare |
 | 5 | Uso recente, precaricamento, cartella di appoggio | Obiettivi della sezione 8 misurati su un PC reale | Da fare |
-| 6 | Distribuzione: installer, firma, aggiornamenti, README | Installazione pulita su un PC senza strumenti di sviluppo | Da fare |
+| 6 | Distribuzione: installer, firma, aggiornamenti, README | Installazione pulita su un PC senza strumenti di sviluppo | **Iniziata.** Scritti l'installer per utente (Inno Setup) e i flussi di compilazione e rilascio su GitHub, **non ancora eseguiti**: vedi `docs/releasing.md`. Mancano firma del codice e aggiornamenti automatici |
 
 ### Cosa manca alla tappa 3 rispetto alla sezione 6
 Rinviato di proposito, per tenere piccola la parte che non si può provare in automatico:
@@ -450,14 +458,16 @@ dotnet publish src/FolderLeap.App -c Release -r win-x64 --self-contained true `
 - Su Linux e macOS funzionano i primi due comandi e `dotnet build src/FolderLeap.Core`. `dotnet build` sull'intera soluzione fallisce con l'errore `NETSDK1100`, perché comprende il progetto per Windows.
 - Non usare `PublishTrimmed` né `PublishAot`: con WinForms non sono una strada supportata.
 - Il progetto non usa pacchetti NuGet. La pubblicazione `--self-contained` scarica però da nuget.org i componenti di .NET da includere nell'eseguibile: serve la rete.
+- Gli stessi comandi girano su GitHub a ogni push (`.github/workflows/ci.yml`, su Windows), e un tag `v…` prepara la bozza di un rilascio con zip, installer e impronte SHA-256 (`release.yml`). La procedura è in `docs/releasing.md`.
 
-**Cosa è stato provato davvero.** Core, test e benchmark sono compilati ed eseguiti su Linux a ogni modifica. Il progetto App è stato scritto su Linux, dove non si può compilare; il titolare lo ha compilato e avviato su Windows il 30/12/2026. I controlli manuali di `docs/testing.md` non sono ancora stati riportati uno per uno: fino ad allora le singole funzioni dell'App vanno considerate non verificate.
+**Cosa è stato provato davvero.** Core, test e benchmark sono compilati ed eseguiti su Linux a ogni modifica. Il progetto App è stato scritto su Linux, dove non si può compilare; il titolare lo ha compilato e avviato su Windows il 30/12/2026. I controlli manuali di `docs/testing.md` non sono ancora stati riportati uno per uno: fino ad allora le singole funzioni dell'App vanno considerate non verificate. La scheda Informazioni, l'installer e i flussi su GitHub sono stati scritti dopo quella prova e non sono ancora stati eseguiti.
 
 ---
 
 ## 12. Decisioni aperte
 1. **Modello di distribuzione.** Il codice è aperto; resta da decidere se offrire a pagamento installazione, assistenza o versioni pronte. Incide solo sulla tappa 6.
 2. **Configurazione condivisa** tra i PC di uno stesso ufficio: per ora ogni PC ha la sua, copiabile a mano.
+3. **Firma del codice.** Eseguibile e installer non sono firmati: SmartScreen può avvisare al primo avvio. Un certificato di firma ha un costo annuale; finché non c'è, le note di rilascio lo dicono e riportano le impronte SHA-256.
 
 ---
 

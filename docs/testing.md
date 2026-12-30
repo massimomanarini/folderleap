@@ -51,7 +51,7 @@ dotnet run -c Release --project tests/FolderLeap.Core.Tests
 **Atteso:** una riga `PASS` per ogni test e in fondo qualcosa come
 
 ```
-127 passed, 0 failed, 1 skipped, 6.5 s
+128 passed, 0 failed, 1 skipped, 6.5 s
 ```
 
 - Conta `0 failed`. Con un test fallito compare `FAIL`, il motivo, e in fondo l'elenco `FAILED: ...`.
