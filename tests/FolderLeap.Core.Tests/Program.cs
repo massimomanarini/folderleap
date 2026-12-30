@@ -9,4 +9,8 @@ SearchTests.Register(runner);
 CorrectionTests.Register(runner);
 ValidationTests.Register(runner);
 OracleTests.Register(runner);
+ConfigTests.Register(runner);
+SnapshotTests.Register(runner);
+ScannerTests.Register(runner);
+CatalogTests.Register(runner);
 return runner.Finish();

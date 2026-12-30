@@ -6,7 +6,7 @@ public sealed class TestRunner(string? filter)
 {
     readonly Stopwatch _total = Stopwatch.StartNew();
     readonly List<string> _failed = [];
-    int _passed;
+    int _passed, _skipped;
 
     public void Group(string title) => Console.WriteLine($"\n== {title}");
 
@@ -20,6 +20,11 @@ public sealed class TestRunner(string? filter)
             _passed++;
             Console.WriteLine($"  PASS  {name}  ({watch.ElapsedMilliseconds} ms)");
         }
+        catch (SkipException e)
+        {
+            _skipped++;
+            Console.WriteLine($"  SKIP  {name}: {e.Message}");
+        }
         catch (Exception e)
         {
             _failed.Add(name);
@@ -32,8 +37,8 @@ public sealed class TestRunner(string? filter)
     {
         Console.WriteLine();
         foreach (var name in _failed) Console.WriteLine($"FAILED: {name}");
-        Console.WriteLine($"{_passed} passed, {_failed.Count} failed, {_total.Elapsed.TotalSeconds:F1} s");
-        if (_passed + _failed.Count == 0)
+        Console.WriteLine($"{_passed} passed, {_failed.Count} failed, {_skipped} skipped, {_total.Elapsed.TotalSeconds:F1} s");
+        if (_passed + _failed.Count + _skipped == 0)
         {
             Console.WriteLine("No test matched the filter.");
             return 1;
@@ -43,6 +48,9 @@ public sealed class TestRunner(string? filter)
 }
 
 public sealed class CheckException(string message) : Exception(message);
+
+/// <summary>Thrown by a test that cannot run on this machine (for example: links not permitted).</summary>
+public sealed class SkipException(string message) : Exception(message);
 
 public static class Check
 {

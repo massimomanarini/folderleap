@@ -1,0 +1,182 @@
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace FolderLeap.Core;
+
+/// <summary>
+/// Reads and writes a <see cref="RootSnapshot"/> as a binary file.
+/// Layout (little endian): magic "FLIX", int32 version, int64 scan time (UTC ticks), root path,
+/// int32 count, then per entry: int32 parent, byte isDirectory, name; finally the SHA-256 of all the
+/// preceding bytes. A string is an int32 length in UTF-16 code units followed by the code units, so
+/// names that are not valid Unicode survive unchanged.
+/// </summary>
+public static class SnapshotFile
+{
+    const int Version = 1;
+    const int HashLength = 32;
+    const int MaxNameLength = 32_767;
+    static ReadOnlySpan<byte> Magic => "FLIX"u8;
+
+    /// <summary>
+    /// Writes to a temporary file in the same folder and then replaces the target, so a crash
+    /// never leaves a half-written index in place of a good one.
+    /// </summary>
+    public static void Save(string path, RootSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        string temp = path + ".tmp";
+        using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
+        using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+        {
+            var writer = new HashingWriter(file, hash);
+            writer.Write(Magic);
+            writer.WriteInt32(Version);
+            writer.WriteInt64(snapshot.ScannedAtUtc.Ticks);
+            writer.WriteString(snapshot.RootPath);
+            writer.WriteInt32(snapshot.Count);
+            for (int i = 0; i < snapshot.Count; i++)
+            {
+                writer.WriteInt32(snapshot.GetParent(i));
+                writer.WriteByte(snapshot.IsDirectory(i) ? (byte)1 : (byte)0);
+                writer.WriteString(snapshot.GetName(i));
+            }
+            writer.Flush();
+            file.Write(hash.GetHashAndReset());
+            file.Flush(flushToDisk: true);
+        }
+        File.Move(temp, path, overwrite: true);
+    }
+
+    /// <summary>
+    /// Loads a snapshot. Returns null, never throws, when the file is missing, damaged, of another
+    /// version, or was written for a different root path: the caller simply scans again.
+    /// </summary>
+    public static RootSnapshot? TryLoad(string path, string expectedRootPath)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(expectedRootPath);
+        try
+        {
+            if (!File.Exists(path)) return null;
+            byte[] data = File.ReadAllBytes(path);
+            if (data.Length < Magic.Length + HashLength) return null;
+            var body = data.AsSpan(0, data.Length - HashLength);
+            Span<byte> computed = stackalloc byte[HashLength];
+            SHA256.HashData(body, computed);
+            if (!computed.SequenceEqual(data.AsSpan(data.Length - HashLength))) return null;
+
+            var reader = new Reader(body);
+            if (!reader.ReadBytes(Magic.Length).SequenceEqual(Magic)) return null;
+            if (reader.ReadInt32() != Version) return null;
+            long ticks = reader.ReadInt64();
+            if (ticks < DateTime.MinValue.Ticks || ticks > DateTime.MaxValue.Ticks) return null;
+            string rootPath = reader.ReadString();
+            if (!string.Equals(rootPath, expectedRootPath, StringComparison.OrdinalIgnoreCase)) return null;
+            int count = reader.ReadInt32();
+            if (count < 0 || count > reader.Remaining / 9) return null;     // 9 = smallest possible entry
+
+            var names = new string[count];
+            var parents = new int[count];
+            var isDir = new bool[count];
+            for (int i = 0; i < count; i++)
+            {
+                parents[i] = reader.ReadInt32();
+                isDir[i] = reader.ReadByte() != 0;
+                names[i] = reader.ReadString();
+            }
+            if (reader.Remaining != 0) return null;
+            return new RootSnapshot(rootPath, new DateTime(ticks, DateTimeKind.Utc), names, parents, isDir);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
+                                      or InvalidDataException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    sealed class HashingWriter(Stream stream, IncrementalHash hash)
+    {
+        readonly byte[] _buffer = new byte[1 << 16];
+        int _used;
+
+        public void Write(ReadOnlySpan<byte> bytes)
+        {
+            while (!bytes.IsEmpty)
+            {
+                if (_used == _buffer.Length) Flush();
+                int n = Math.Min(bytes.Length, _buffer.Length - _used);
+                bytes[..n].CopyTo(_buffer.AsSpan(_used));
+                _used += n;
+                bytes = bytes[n..];
+            }
+        }
+
+        public void WriteByte(byte value) => Write([value]);
+
+        public void WriteInt32(int value)
+        {
+            Span<byte> bytes = stackalloc byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(bytes, value);
+            Write(bytes);
+        }
+
+        public void WriteInt64(long value)
+        {
+            Span<byte> bytes = stackalloc byte[8];
+            BinaryPrimitives.WriteInt64LittleEndian(bytes, value);
+            Write(bytes);
+        }
+
+        public void WriteString(string value)
+        {
+            WriteInt32(value.Length);
+            if (BitConverter.IsLittleEndian)
+            {
+                Write(MemoryMarshal.AsBytes(value.AsSpan()));
+                return;
+            }
+            Write(Encoding.Unicode.GetBytes(value));
+        }
+
+        public void Flush()
+        {
+            hash.AppendData(_buffer, 0, _used);
+            stream.Write(_buffer, 0, _used);
+            _used = 0;
+        }
+    }
+
+    ref struct Reader(ReadOnlySpan<byte> data)
+    {
+        ReadOnlySpan<byte> _data = data;
+
+        public readonly int Remaining => _data.Length;
+
+        public ReadOnlySpan<byte> ReadBytes(int count)
+        {
+            if (count < 0 || count > _data.Length) throw new InvalidDataException("Unexpected end of data.");
+            var result = _data[..count];
+            _data = _data[count..];
+            return result;
+        }
+
+        public byte ReadByte() => ReadBytes(1)[0];
+
+        public int ReadInt32() => BinaryPrimitives.ReadInt32LittleEndian(ReadBytes(4));
+
+        public long ReadInt64() => BinaryPrimitives.ReadInt64LittleEndian(ReadBytes(8));
+
+        public string ReadString()
+        {
+            int length = ReadInt32();
+            if (length < 0 || length > MaxNameLength) throw new InvalidDataException("Invalid string length.");
+            var bytes = ReadBytes(length * 2);
+            return BitConverter.IsLittleEndian
+                ? new string(MemoryMarshal.Cast<byte, char>(bytes))
+                : Encoding.Unicode.GetString(bytes);
+        }
+    }
+}
