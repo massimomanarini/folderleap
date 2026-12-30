@@ -60,11 +60,11 @@ Per creare installer e zip: `docs/releasing.md`, "Compilare l'installer a mano".
 
 Versione **0.1.0**, prima anteprima pubblica, creata a mano sul PC del titolare. Il numero in `Directory.Build.props` è ancora 0.1.0: va aumentato prima della prossima release.
 
-**Funziona su Windows 11:** ricerca, icona, scorciatoia, impostazioni, finestre Apri e Salva di nuovo tipo, trascinamento, installazione con il setup (sul PC del titolare). Provato anche su un intero disco di circa 680.000 elementi.
+**Funziona su Windows 11:** ricerca, icona, scorciatoia, impostazioni, finestre Apri e Salva di nuovo tipo, trascinamento, installazione con il setup e disinstallazione (sul PC del titolare). Provato anche su un intero disco di circa 680.000 elementi.
 
 **Mai provato, o non confermato:**
 - Google Drive in streaming: durata della scansione, cartelle mancanti, file creati da un altro PC;
-- installazione su un PC senza .NET; aggiornamento sopra una versione precedente; disinstallazione;
+- installazione su un PC senza .NET; aggiornamento sopra una versione precedente;
 - GitHub Actions: nessuna esecuzione è mai partita, erano tutte in coda;
 - Windows 10;
 - quasi tutti i programmi elencati in `docs/compatibility.md`.
