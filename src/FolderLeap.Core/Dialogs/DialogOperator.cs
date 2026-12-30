@@ -76,7 +76,8 @@ public sealed record DialogRunResult(DialogOutcome Outcome)
 }
 
 /// <summary>
-/// Carries out a <see cref="DialogPlan"/> on a dialog.
+/// Carries out a <see cref="DialogPlan"/> on an OPEN dialog, through its name box and its confirm button.
+/// It refuses any other kind of dialog: see <see cref="AddressBarOperator"/> for Save dialogs.
 ///
 /// THE RULE THIS CLASS EXISTS FOR: a real file name is never in the name box while a confirm issued by
 /// FolderLeap may still be pending. A Save dialog acts on whatever the box holds at the moment it handles
@@ -109,8 +110,12 @@ public static class DialogOperator
     {
         ArgumentNullException.ThrowIfNull(channel);
         ArgumentNullException.ThrowIfNull(plan);
-        if (plan.Action is not (EnterAction.NavigateDialog or EnterAction.ChooseFileInDialog) || plan.Text is null)
-            throw new ArgumentException("Only navigation and file choice are carried out on a dialog.", nameof(plan));
+        // This procedure ends by pressing the dialog's confirm button. In a Save dialog that button saves,
+        // so the procedure refuses to start for anything that is not an Open dialog, whatever the plan says.
+        if (plan.Kind != DialogKind.Open)
+            throw new ArgumentException("The name box and the confirm button are used on Open dialogs only.", nameof(plan));
+        if (!plan.UsesConfirm || plan.Text is null)
+            throw new ArgumentException("Only navigation and file choice are carried out through the name box.", nameof(plan));
 
         if (!channel.Exists || !channel.Enabled) return Result(DialogOutcome.CannotReach);
 

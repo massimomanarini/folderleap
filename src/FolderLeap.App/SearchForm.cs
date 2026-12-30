@@ -273,7 +273,7 @@ internal sealed class SearchForm : Form
             _hint.Text = UiText.Get(_contentMode ? "Search.HintContent" : "Search.Hint");
             return;
         }
-        _hint.Text = UiText.Get(DialogPlanner.HintKeyForUser(kind, Selected?.IsDirectory ?? true));
+        _hint.Text = UiText.Get(DialogPlanner.HintKey(kind, Selected?.IsDirectory ?? true));
     }
 
     // ---- searching ----------------------------------------------------------------------------
@@ -503,23 +503,47 @@ internal sealed class SearchForm : Form
 
     void GoToDialog(DialogTarget target, ResultItem item)
     {
-        var plan = DialogPlanner.PlanForUser(target.Kind, item.IsDirectory, item.FullPath);
+        var plan = DialogPlanner.Plan(target.Kind, item.IsDirectory, item.FullPath);
         HideSearch();
         NativeMethods.SetForegroundWindow(target.Window);
 
         if (plan.Action == EnterAction.CopyPath)
         {
-            // Folder pickers, and paths a dialog would misread: nothing is typed, the user pastes.
+            // Old-style dialogs, folder pickers, and paths a dialog would misread: nothing is typed, the user pastes.
             bool copied = Shell.CopyText(plan.Folder ?? item.FullPath);
             _notify(UiText.Get(!copied ? "Error.Clipboard" : target.Kind switch
             {
                 DialogKind.FolderPicker => "Dialog.Picker.Copied",
                 DialogKind.Open => "Dialog.Copied",
-                _ => "Dialog.Save.Copied",
+                _ => "Dialog.Uncertain.Copied",
             }));
             return;
         }
 
+        if (plan.Action == EnterAction.NavigateByAddressBar)
+        {
+            // Save dialogs: through the address bar. The name box is not written, no button is pressed.
+            string folder = plan.Folder ?? item.FullPath;
+            Task.Run(() =>
+            {
+                DialogRunResult result;
+                try
+                {
+                    result = AddressBarOperator.Run(new Win32AddressBarChannel(target), plan);
+                }
+                catch (Exception e)
+                {
+                    _log.Write("dialog error " + e.GetType().Name);
+                    result = new DialogRunResult(DialogOutcome.CannotReach);
+                }
+                _log.Write($"dialog {target.Kind}, {plan.Action}: {result.Outcome}");
+                Action report = () => ReportAddressBarResult(result, folder);
+                Post(report);
+            });
+            return;
+        }
+
+        // From here on: an Open dialog, through its name box and its confirm button (DialogOperator refuses anything else).
         bool cloudShortcut = plan.Action == EnterAction.ChooseFileInDialog && FileKinds.IsCloudShortcut(item.FullPath);
         string fallbackPath = plan.Action == EnterAction.ChooseFileInDialog ? item.FullPath : plan.Folder ?? item.FullPath;
         Task.Run(() =>
@@ -538,6 +562,34 @@ internal sealed class SearchForm : Form
             Action report = () => ReportDialogResult(result, plan.Action, fallbackPath, cloudShortcut);
             Post(report);
         });
+    }
+
+    /// <summary>
+    /// After moving a Save dialog. Whatever went wrong, the dialog was at most left where it was:
+    /// the path goes to the clipboard and the user is told how to finish by hand.
+    /// </summary>
+    void ReportAddressBarResult(DialogRunResult result, string folder)
+    {
+        switch (result.Outcome)
+        {
+            case DialogOutcome.Navigated:
+            case DialogOutcome.NavigatedUnverified:
+                return;
+            case DialogOutcome.NameNotRestored:
+                _notify(UiText.Get("Dialog.NameChanged"));
+                return;
+            case DialogOutcome.ClosedUnexpectedly:
+                _notify(UiText.Get("Dialog.Closed"));
+                return;
+        }
+        bool copied = Shell.CopyText(folder);
+        string key = result.Outcome switch
+        {
+            DialogOutcome.CannotReach => "Dialog.CannotReach",
+            DialogOutcome.DialogShowsMessage => "Dialog.ShowsMessage",
+            _ => "Dialog.Save.Copied",
+        };
+        _notify(UiText.Get(copied ? key : "Error.Clipboard"));
     }
 
     void ReportDialogResult(DialogRunResult result, EnterAction action, string fallbackPath, bool cloudShortcut)

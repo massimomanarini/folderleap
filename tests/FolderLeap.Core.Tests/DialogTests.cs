@@ -210,7 +210,8 @@ public static class DialogTests
             $"{context}: the dialog confirmed with [{string.Join("] [", dialog.ConfirmedWith)}]: a file name reached a confirm");
     }
 
-    static DialogPlan Navigate(string folder) => DialogPlanner.Plan(DialogKind.Save, true, folder);
+    /// <summary>A navigation through the name box: it exists for Open dialogs only.</summary>
+    static DialogPlan Navigate(string folder) => DialogPlanner.Plan(DialogKind.Open, true, folder);
 
     public static void Register(TestRunner runner)
     {
@@ -275,30 +276,59 @@ public static class DialogTests
         runner.Test("the rules of section 6.3", () =>
         {
             const string folder = @"C:\Archivio\Rossi\Contratti", file = @"C:\Archivio\Rossi\Contratti\Contratto.pdf";
-            Check.Equal(new DialogPlan(EnterAction.OpenNormally, null, null), DialogPlanner.Plan(DialogKind.None, true, folder));
-            Check.Equal(new DialogPlan(EnterAction.NavigateDialog, folder + @"\", folder), DialogPlanner.Plan(DialogKind.Open, true, folder));
-            Check.Equal(new DialogPlan(EnterAction.ChooseFileInDialog, file, folder), DialogPlanner.Plan(DialogKind.Open, false, file));
-            foreach (var kind in new[] { DialogKind.Save, DialogKind.UncertainFileDialog })
+            Check.Equal(new DialogPlan(DialogKind.None, EnterAction.OpenNormally, null, null), DialogPlanner.Plan(DialogKind.None, true, folder));
+            Check.Equal(new DialogPlan(DialogKind.Open, EnterAction.NavigateDialog, folder + @"\", folder), DialogPlanner.Plan(DialogKind.Open, true, folder));
+            Check.Equal(new DialogPlan(DialogKind.Open, EnterAction.ChooseFileInDialog, file, folder), DialogPlanner.Plan(DialogKind.Open, false, file));
+            Check.Equal(new DialogPlan(DialogKind.Save, EnterAction.NavigateByAddressBar, null, folder), DialogPlanner.Plan(DialogKind.Save, true, folder), "Save, folder");
+            Check.Equal(new DialogPlan(DialogKind.Save, EnterAction.NavigateByAddressBar, null, folder), DialogPlanner.Plan(DialogKind.Save, false, file), "Save, file: its folder only");
+            foreach (var kind in new[] { DialogKind.UncertainFileDialog, DialogKind.FolderPicker })
             {
-                Check.Equal(new DialogPlan(EnterAction.NavigateDialog, folder + @"\", folder), DialogPlanner.Plan(kind, true, folder), $"{kind}, folder");
-                Check.Equal(new DialogPlan(EnterAction.NavigateDialog, folder + @"\", folder), DialogPlanner.Plan(kind, false, file), $"{kind}, file: its folder only");
+                Check.Equal(new DialogPlan(kind, EnterAction.CopyPath, null, folder), DialogPlanner.Plan(kind, true, folder), $"{kind}, folder");
+                Check.Equal(new DialogPlan(kind, EnterAction.CopyPath, null, folder), DialogPlanner.Plan(kind, false, file), $"{kind}, file");
             }
-            Check.Equal(new DialogPlan(EnterAction.CopyPath, null, folder), DialogPlanner.Plan(DialogKind.FolderPicker, true, folder));
-            Check.Equal(new DialogPlan(EnterAction.CopyPath, null, folder), DialogPlanner.Plan(DialogKind.FolderPicker, false, file));
         });
 
-        runner.Test("a Save or uncertain dialog never receives a file name", () =>
+        runner.Test("the confirm button is out of reach for anything but an Open dialog", () =>
         {
-            string[] files = [@"C:\a\b.pdf", @"C:\b.pdf", @"\\nas\share\x\y.docx", @"D:\Dati\Caffè Brusà\Società.pdf", @"C:\a\senza estensione"];
-            foreach (var kind in new[] { DialogKind.Save, DialogKind.UncertainFileDialog, DialogKind.FolderPicker })
-                foreach (var file in files)
-                {
-                    var plan = DialogPlanner.Plan(kind, false, file);
-                    Check.True(plan.Action != EnterAction.ChooseFileInDialog, $"{kind} {file}: never 'choose file'");
-                    Check.True(plan.Text is null || plan.Text.EndsWith('\\'), $"{kind} {file}: the text '{plan.Text}' must be a folder with a trailing backslash");
-                    Check.True(plan.Text is null || !plan.Text.Contains(file[(file.LastIndexOf('\\') + 1)..] + @"\", StringComparison.Ordinal),
-                        $"{kind} {file}: the file's own name must not be in the text");
-                }
+            string[] paths = [@"C:\a\b.pdf", @"C:\b.pdf", @"\\nas\share\x\y.docx", @"D:\Dati\Caffè Brusà\Società.pdf", @"C:\a\senza estensione", @"C:\a\b"];
+            foreach (var kind in Enum.GetValues<DialogKind>())
+                foreach (var path in paths)
+                    foreach (bool isDirectory in new[] { true, false })
+                    {
+                        var plan = DialogPlanner.Plan(kind, isDirectory, path);
+                        string context = $"{kind}, {(isDirectory ? "folder" : "file")} {path}";
+                        Check.Equal(kind, plan.Kind, context);
+                        if (kind == DialogKind.Open) continue;
+
+                        // 1. The planner never asks for it.
+                        Check.True(!plan.UsesConfirm, $"{context}: the plan must not use the confirm button");
+                        Check.True(plan.Text is null, $"{context}: nothing is to be written in the name box, but the plan says [{plan.Text}]");
+
+                        // 2. The procedure refuses it, whatever plan it is handed, and touches nothing.
+                        DialogPlan[] attempts =
+                        [
+                            plan,
+                            new DialogPlan(kind, EnterAction.NavigateDialog, @"C:\a\", @"C:\a"),
+                            new DialogPlan(kind, EnterAction.ChooseFileInDialog, @"C:\a\b.pdf", @"C:\a"),
+                            plan with { Action = EnterAction.NavigateDialog, Text = @"C:\a\" },
+                        ];
+                        foreach (var attempt in attempts)
+                        {
+                            var dialog = new FakeDialog().WithName("Proposto.docx");
+                            Check.Throws<ArgumentException>(() => DialogOperator.Run(dialog, attempt), $"{context}: {attempt.Action} must be refused");
+                            Check.Equal(0, dialog.Written.Count + dialog.ConfirmedWith.Count, $"{context}: nothing written, nothing confirmed");
+                            Check.Equal(0L, dialog.Now, $"{context}: not even a wait");
+                        }
+                    }
+
+            // The address bar procedure, in turn, takes only its own kind of plan.
+            var address = new FakeAddressDialog();
+            Check.Throws<ArgumentException>(() => AddressBarOperator.Run(address, DialogPlanner.Plan(DialogKind.Open, true, @"C:\a")), "an Open plan");
+            Check.Throws<ArgumentException>(() => AddressBarOperator.Run(address, DialogPlanner.Plan(DialogKind.FolderPicker, true, @"C:\a")), "a copy plan");
+            Check.Equal(0, address.Events.Count);
+            Check.Equal(DialogOutcome.Navigated, AddressBarOperator.Run(address, DialogPlanner.Plan(DialogKind.Save, false, @"C:\a\b.pdf")).Outcome);
+            Check.Equal(@"C:\a", address.CurrentFolder, "a file takes the dialog to its folder");
+            Check.Equal("Proposto.docx", address.Name);
         });
 
         runner.Test("folders are written with a trailing backslash; parents of files", () =>
@@ -310,8 +340,9 @@ public static class DialogTests
             Check.Equal(@"C:\", DialogPlanner.ParentOf(@"C:\b.pdf"), "a drive root keeps its backslash");
             Check.Equal(@"\\nas\share", DialogPlanner.ParentOf(@"\\nas\share\b.pdf"));
             Check.Equal(@"\\nas\share\x", DialogPlanner.ParentOf(@"\\nas\share\x\b.pdf"));
-            Check.Equal(@"C:\a\", DialogPlanner.Plan(DialogKind.Save, true, @"C:\a\").Text, "no doubled backslash");
-            Check.Equal(@"C:\", DialogPlanner.Plan(DialogKind.Save, false, @"C:\b.pdf").Text);
+            Check.Equal(@"C:\a\", DialogPlanner.Plan(DialogKind.Open, true, @"C:\a\").Text, "no doubled backslash");
+            Check.Equal(@"C:\", DialogPlanner.Plan(DialogKind.Save, false, @"C:\b.pdf").Folder, "a file in the root of a drive");
+            Check.Equal(@"C:\a", DialogPlanner.Plan(DialogKind.Save, true, @"C:\a\").Folder, "the address bar gets the folder without a trailing backslash");
         });
 
         runner.Test("paths a dialog would misread are not typed: the path is copied instead", () =>
@@ -326,6 +357,7 @@ public static class DialogTests
                 Check.True(!DialogPlanner.IsSafeForDialog(bad), $"[{bad}] must be refused");
             Check.Equal(EnterAction.CopyPath, DialogPlanner.Plan(DialogKind.Open, false, @"C:\a\b?.pdf").Action);
             Check.Equal(EnterAction.CopyPath, DialogPlanner.Plan(DialogKind.Save, true, @"C:\" + new string('a', 260)).Action, "too long");
+            Check.Equal(EnterAction.CopyPath, DialogPlanner.Plan(DialogKind.Save, false, @"C:\a\b*.pdf").Action, "a Save dialog too");
             Check.Equal(259, DialogPlanner.MaxDialogPathLength);
         });
 
@@ -343,37 +375,25 @@ public static class DialogTests
             Check.True(!DialogPlanner.AddressShows(null, @"C:\a") && !DialogPlanner.AddressShows("  ", @"C:\a"), "nothing to read");
         });
 
-        runner.Test("the hint tells what Enter will do", () =>
+        runner.Test("the hint tells what Enter will do, and matches what is done", () =>
         {
             UiText.SetLanguage("en");
-            var kinds = Enum.GetValues<DialogKind>();
-            foreach (var kind in kinds)
+            foreach (var kind in Enum.GetValues<DialogKind>())
                 foreach (bool isDirectory in new[] { true, false })
                 {
                     string key = DialogPlanner.HintKey(kind, isDirectory);
-                    Check.True(UiText.Get(key) != key, $"{kind}/{isDirectory}: text for {key}");
+                    string text = UiText.Get(key);
+                    Check.True(text != key, $"{kind}/{isDirectory}: text for {key}");
+                    var action = DialogPlanner.Plan(kind, isDirectory, isDirectory ? @"C:\a\b" : @"C:\a\b\c.pdf").Action;
+                    Check.Equal(action == EnterAction.CopyPath, text.Contains("copy the folder path"), $"{kind}/{isDirectory}: 'copy' is said exactly when the path is copied");
                 }
             Check.Equal("Search.Hint", DialogPlanner.HintKey(DialogKind.None, true));
-            Check.True(UiText.Get(DialogPlanner.HintKey(DialogKind.Save, false)).Contains("file name is not changed"), "Save says the name stays");
-            Check.Equal(DialogPlanner.HintKey(DialogKind.Save, true), DialogPlanner.HintKey(DialogKind.UncertainFileDialog, true), "uncertain reads like Save");
+            Check.True(UiText.Get(DialogPlanner.HintKey(DialogKind.Save, true)).Contains("file name is not changed"), "Save, folder: the name stays");
+            Check.True(UiText.Get(DialogPlanner.HintKey(DialogKind.Save, false)).Contains("file name is not changed"), "Save, file: the name stays");
             Check.True(UiText.Get(DialogPlanner.HintKey(DialogKind.Open, false)).Contains("choose this file"), "Open on a file");
-        });
-
-        runner.Test("only an Open dialog is driven for the user; Save dialogs just get the path copied", () =>
-        {
-            foreach (var kind in new[] { DialogKind.Save, DialogKind.UncertainFileDialog, DialogKind.FolderPicker })
-                foreach (bool isDirectory in new[] { true, false })
-                {
-                    var plan = DialogPlanner.PlanForUser(kind, isDirectory, isDirectory ? @"C:\a\b" : @"C:\a\b\c.pdf");
-                    Check.Equal(EnterAction.CopyPath, plan.Action, $"{kind}/{isDirectory}");
-                    Check.True(plan.Text is null, "nothing is written into the dialog");
-                    Check.Equal(@"C:\a\b", plan.Folder);
-                    string key = DialogPlanner.HintKeyForUser(kind, isDirectory);
-                    Check.True(UiText.Get(key) != key, "text for " + key);
-                }
-            Check.Equal(EnterAction.NavigateDialog, DialogPlanner.PlanForUser(DialogKind.Open, true, @"C:\a\b").Action);
-            Check.Equal(EnterAction.ChooseFileInDialog, DialogPlanner.PlanForUser(DialogKind.Open, false, @"C:\a\b.pdf").Action);
-            Check.Equal(EnterAction.OpenNormally, DialogPlanner.PlanForUser(DialogKind.None, true, @"C:\a\b").Action);
+            UiText.SetLanguage("it");
+            Check.True(UiText.Get(DialogPlanner.HintKey(DialogKind.Save, true)).Contains("il nome del file non cambia"), "Italian too");
+            UiText.SetLanguage("en");
         });
 
         runner.Test("Google document links are recognized", () =>
@@ -582,7 +602,7 @@ public static class DialogTests
                 DialogOperator.Run(openMessage, DialogPlanner.Plan(DialogKind.Open, false, @"C:\a\b.pdf")).Outcome);
         });
 
-        runner.Test("5000 random dialogs: a Save or uncertain dialog never confirms with a file name", () =>
+        runner.Test("5000 random dialogs: a navigation never confirms with anything but the folder", () =>
         {
             var random = new Random(20261231);
             string[] names = ["", "Proposto.docx", "nome utente.txt", @"C:\vecchio\percorso.txt", "senza estensione"];
@@ -615,9 +635,9 @@ public static class DialogTests
                     dialog.BusyBetween(from, from + (random.Next(3) == 0 ? long.MaxValue / 4 : random.Next(1, 60000)));
                 }
                 IDialogChannel channel = random.Next(3) == 0 ? new SlowAtConfirm(dialog, random.Next(1, 60000)) : dialog;
-                var kind = random.Next(2) == 0 ? DialogKind.Save : DialogKind.UncertainFileDialog;
-                bool isDirectory = random.Next(2) == 0;
-                var plan = DialogPlanner.Plan(kind, isDirectory, isDirectory ? folder : folder.TrimEnd('\\') + @"\esistente.pdf");
+                // A navigation through the name box. The dialog model still counts any confirm with a file name
+                // as the disaster it would be in a Save dialog: the rule is about the name box, whatever the dialog.
+                var plan = DialogPlanner.Plan(DialogKind.Open, true, folder);
                 string context = $"run {i}: name [{name}], folder [{folder}], plan [{plan.Text}]";
 
                 var result = DialogOperator.Run(channel, plan);
@@ -635,11 +655,12 @@ public static class DialogTests
             Check.True(outcomes.Count >= 6, $"a variety of outcomes: {Summary(outcomes)}");
         });
 
-        runner.Test("plans that are not for a dialog are refused", () =>
+        runner.Test("plans that are not for the name box are refused", () =>
         {
             var dialog = new FakeDialog();
             Check.Throws<ArgumentException>(() => DialogOperator.Run(dialog, DialogPlanner.Plan(DialogKind.None, true, @"C:\a")), "open normally");
-            Check.Throws<ArgumentException>(() => DialogOperator.Run(dialog, DialogPlanner.Plan(DialogKind.FolderPicker, true, @"C:\a")), "copy path");
+            Check.Throws<ArgumentException>(() => DialogOperator.Run(dialog, DialogPlanner.Plan(DialogKind.Open, true, @"C:\a\*")), "copy path");
+            Check.Throws<ArgumentException>(() => DialogOperator.Run(dialog, new DialogPlan(DialogKind.Open, EnterAction.NavigateByAddressBar, null, @"C:\a")), "address bar");
             Check.Equal(0, dialog.Written.Count);
         });
     }

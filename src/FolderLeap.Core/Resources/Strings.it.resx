@@ -221,10 +221,10 @@
     <value>Invio: scegli questo file nella finestra Apri   Ctrl+Invio: mostra in Esplora risorse   Esc</value>
   </data>
   <data name="Hint.Dialog.Save.Folder" xml:space="preserve">
-    <value>Invio: vai a questa cartella nella finestra dei file (il nome del file non cambia)   Ctrl+Invio: Esplora risorse   Esc</value>
+    <value>Invio: vai a questa cartella nella finestra Salva (il nome del file non cambia)   Ctrl+Invio: Esplora risorse   Esc</value>
   </data>
   <data name="Hint.Dialog.Save.File" xml:space="preserve">
-    <value>Invio: vai alla cartella di questo file nella finestra dei file (il nome del file non cambia)   Ctrl+Invio: mostra in Esplora risorse   Esc</value>
+    <value>Invio: vai alla cartella di questo file nella finestra Salva (il nome del file non cambia)   Ctrl+Invio: mostra in Esplora risorse   Esc</value>
   </data>
   <data name="Hint.Dialog.Picker" xml:space="preserve">
     <value>Invio: copia il percorso della cartella, da incollare nella finestra con Ctrl+V   Ctrl+Invio: Esplora risorse   Esc</value>
@@ -239,7 +239,7 @@
     <value>La finestra dei file ha risposto con un suo messaggio. Il percorso è stato copiato, nel caso serva.</value>
   </data>
   <data name="Dialog.NameNotRestored" xml:space="preserve">
-    <value>Controllare il nome del file prima di salvare: FolderLeap ha cambiato cartella ma non è riuscito a rimettere la casella del nome com'era.</value>
+    <value>FolderLeap ha cambiato cartella nella finestra Apri ma non è riuscito a rimettere la casella del nome com'era: controllarla.</value>
   </data>
   <data name="Dialog.Closed" xml:space="preserve">
     <value>La finestra dei file si è chiusa quando doveva solo cambiare cartella. Controllare che cosa è successo prima di proseguire.</value>
@@ -254,15 +254,21 @@
     <value>{0} elementi copiati</value>
   </data>
   <data name="Dialog.NoAnswer.Folder" xml:space="preserve">
-    <value>La finestra dei file non ha risposto. Nella casella del nome ora c'è il percorso della cartella al posto del nome del file: guardare la finestra e riscrivere il nome prima di salvare.</value>
+    <value>La finestra Apri non ha risposto. Nella casella del nome ora c'è il percorso della cartella: guardare la finestra.</value>
   </data>
   <data name="Dialog.NoAnswer.File" xml:space="preserve">
     <value>La finestra Apri non ha risposto. Il percorso del file è nella casella del nome: guardare la finestra e premere Apri se è ancora in attesa.</value>
   </data>
   <data name="Hint.Dialog.Save.Copy" xml:space="preserve">
-    <value>Invio: copia il percorso della cartella. Nella finestra Salva va incollato nella barra dell'indirizzo in alto   Ctrl+Invio: Esplora risorse   Esc</value>
+    <value>Invio: copia il percorso della cartella, da incollare nella finestra con Ctrl+V   Ctrl+Invio: Esplora risorse   Esc</value>
   </data>
   <data name="Dialog.Save.Copied" xml:space="preserve">
-    <value>Percorso copiato. Fare clic sulla barra dell'indirizzo in alto nella finestra, incollarlo con Ctrl+V e premere Invio: il nome del file resta com'è.</value>
+    <value>La finestra Salva non si è spostata. Il percorso è stato copiato: fare clic sulla barra dell'indirizzo in alto nella finestra, incollarlo con Ctrl+V e premere Invio. Il nome del file non è stato toccato.</value>
+  </data>
+  <data name="Dialog.Uncertain.Copied" xml:space="preserve">
+    <value>Percorso della cartella copiato: incollarlo nella finestra con Ctrl+V.</value>
+  </data>
+  <data name="Dialog.NameChanged" xml:space="preserve">
+    <value>La cartella è cambiata, ma la casella del nome non mostra più ciò che mostrava prima: controllare il nome del file prima di salvare. FolderLeap non l'ha modificata.</value>
   </data>
 </root>

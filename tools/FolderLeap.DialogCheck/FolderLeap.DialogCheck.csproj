@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     Windows only. Opens real Open and Save dialogs and drives them with the very same code the application
-    uses (the two files linked below), to check on a real Windows what cannot be checked anywhere else.
+    uses (the files linked below), to check on a real Windows what cannot be checked anywhere else.
     How to run it: section 7.1 of docs/testing.md.
   -->
   <PropertyGroup>

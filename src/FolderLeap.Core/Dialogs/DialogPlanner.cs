@@ -4,18 +4,31 @@ public enum EnterAction
 {
     /// <summary>No file dialog involved: open the folder in Explorer or the file with its program.</summary>
     OpenNormally,
-    /// <summary>Move the dialog to a folder. The file name box ends as it was found.</summary>
+    /// <summary>Open dialog only: write the folder in the name box and confirm. The name box ends as it was found.</summary>
     NavigateDialog,
     /// <summary>Open dialog only: write the full path of the file and confirm.</summary>
     ChooseFileInDialog,
+    /// <summary>
+    /// Move the dialog to a folder through its address bar. The file name box is not written and the
+    /// confirm button is not pressed: this is the only way a Save dialog is ever driven.
+    /// </summary>
+    NavigateByAddressBar,
     /// <summary>Do not drive the dialog: copy the path so the user can paste it.</summary>
     CopyPath,
 }
 
 /// <summary>What Enter does for one result when a given kind of dialog was in front.</summary>
-/// <param name="Text">Text to put in the file name box; null when nothing is written.</param>
+/// <param name="Kind">The kind of dialog the plan was made for. The procedures check it before acting.</param>
+/// <param name="Text">Text to put in the file name box; null when nothing is written there.</param>
 /// <param name="Folder">The folder the dialog should show afterwards (no trailing separator), or the path to copy.</param>
-public sealed record DialogPlan(EnterAction Action, string? Text, string? Folder);
+public sealed record DialogPlan(DialogKind Kind, EnterAction Action, string? Text, string? Folder)
+{
+    /// <summary>
+    /// True for the two actions that end with the dialog's own confirm button. They exist for an Open
+    /// dialog and for nothing else: in a Save dialog that button saves.
+    /// </summary>
+    public bool UsesConfirm => Action is EnterAction.NavigateDialog or EnterAction.ChooseFileInDialog;
+}
 
 /// <summary>
 /// The rules of section 6.3 of the specification. Paths are Windows paths and are handled as text,
@@ -26,26 +39,44 @@ public static class DialogPlanner
     /// <summary>Longest text a file dialog accepts in its name box (MAX_PATH - 1).</summary>
     public const int MaxDialogPathLength = 259;
 
+    /// <summary>
+    /// The one place where it is decided what Enter does.
+    ///
+    /// | dialog           | folder                       | file                              |
+    /// | Open             | name box + confirm           | full path in the name box + confirm |
+    /// | Save             | address bar                  | address bar, to the file's folder |
+    /// | uncertain, picker| path copied                  | folder path copied                |
+    ///
+    /// The confirm button is in the plan only when the dialog is an Open dialog. On a real Windows 11 the
+    /// modern Save dialog, given a folder in its name box and a confirm, saved with the proposed name in the
+    /// folder it was in: for a Save dialog that route does not exist here.
+    /// </summary>
     public static DialogPlan Plan(DialogKind kind, bool itemIsDirectory, string fullPath)
     {
         ArgumentNullException.ThrowIfNull(fullPath);
-        if (kind == DialogKind.None) return new DialogPlan(EnterAction.OpenNormally, null, null);
+        if (kind == DialogKind.None) return new DialogPlan(kind, EnterAction.OpenNormally, null, null);
 
         string folder = itemIsDirectory ? TrimSeparator(fullPath) : ParentOf(fullPath);
-        if (kind == DialogKind.FolderPicker || !IsSafeForDialog(fullPath) || !IsSafeForDialog(folder))
-            return new DialogPlan(EnterAction.CopyPath, null, folder);
+        if (!IsSafeForDialog(fullPath) || !IsSafeForDialog(folder))
+            return new DialogPlan(kind, EnterAction.CopyPath, null, folder);
 
-        // Only a dialog known to be an Open dialog ever receives a file name.
-        if (kind == DialogKind.Open && !itemIsDirectory)
-            return new DialogPlan(EnterAction.ChooseFileInDialog, fullPath, folder);
-
-        // Save, uncertain, or a folder in an Open dialog: go there, and nothing else.
-        return new DialogPlan(EnterAction.NavigateDialog, FolderText(folder), folder);
+        switch (kind)
+        {
+            case DialogKind.Open:
+                return itemIsDirectory
+                    ? new DialogPlan(kind, EnterAction.NavigateDialog, FolderText(folder), folder)
+                    : new DialogPlan(kind, EnterAction.ChooseFileInDialog, fullPath, folder);
+            case DialogKind.Save:
+                return new DialogPlan(kind, EnterAction.NavigateByAddressBar, null, folder);
+            default:
+                // Old-style dialogs (Open and Save look the same, and have no address bar) and folder pickers.
+                return new DialogPlan(kind, EnterAction.CopyPath, null, folder);
+        }
     }
 
     /// <summary>
-    /// A folder is always written with a trailing backslash. Without it, a Save dialog given a folder
-    /// that no longer exists could take the text as the name of a new file.
+    /// In the name box a folder is always written with a trailing backslash, so that it can only be read
+    /// as a folder.
     /// </summary>
     public static string FolderText(string folder)
     {
@@ -100,31 +131,12 @@ public static class DialogPlanner
         return before < 0 || shown[before] == ' ' || shown[before] == ':';
     }
 
-    /// <summary>
-    /// Save dialogs are recognized but NOT driven. On a real Windows 11 (30 December 2026) the modern Save dialog
-    /// ignored the folder written into its name box and confirmed the save with the proposed name.
-    /// Until there is a way that cannot save, checked on real dialogs, the path is only copied.
-    /// </summary>
-    static bool IsDriven(DialogKind kind) => kind is DialogKind.Open or DialogKind.None;
-
-    /// <summary>What the application does on Enter. The full rules of <see cref="Plan"/>, limited to dialogs proven safe.</summary>
-    public static DialogPlan PlanForUser(DialogKind kind, bool itemIsDirectory, string fullPath)
-    {
-        ArgumentNullException.ThrowIfNull(fullPath);
-        return IsDriven(kind)
-            ? Plan(kind, itemIsDirectory, fullPath)
-            : new DialogPlan(EnterAction.CopyPath, null, itemIsDirectory ? TrimSeparator(fullPath) : ParentOf(fullPath));
-    }
-
-    /// <summary>The text that says what <see cref="PlanForUser"/> will do.</summary>
-    public static string HintKeyForUser(DialogKind kind, bool itemIsDirectory) =>
-        kind is DialogKind.Save or DialogKind.UncertainFileDialog ? "Hint.Dialog.Save.Copy" : HintKey(kind, itemIsDirectory);
-
-    /// <summary>Key of the line that tells the user what Enter will do.</summary>
+    /// <summary>Key of the line that tells the user what Enter will do. It follows <see cref="Plan"/>.</summary>
     public static string HintKey(DialogKind kind, bool itemIsDirectory) => kind switch
     {
         DialogKind.Open => itemIsDirectory ? "Hint.Dialog.Open.Folder" : "Hint.Dialog.Open.File",
-        DialogKind.Save or DialogKind.UncertainFileDialog => itemIsDirectory ? "Hint.Dialog.Save.Folder" : "Hint.Dialog.Save.File",
+        DialogKind.Save => itemIsDirectory ? "Hint.Dialog.Save.Folder" : "Hint.Dialog.Save.File",
+        DialogKind.UncertainFileDialog => "Hint.Dialog.Save.Copy",
         DialogKind.FolderPicker => "Hint.Dialog.Picker",
         _ => "Search.Hint",
     };

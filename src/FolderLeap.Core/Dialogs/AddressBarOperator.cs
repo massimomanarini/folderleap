@@ -44,8 +44,8 @@ public interface IAddressBarChannel
 ///
 /// The file name box is never written and the confirm button is never pressed, so whatever name the
 /// dialog proposes, or the user typed, is not part of the operation at all. The worst outcome is that
-/// the dialog does not move. This replaces writing the folder into the name box for Save dialogs: on a
-/// real Windows 11 that way made the modern Save dialog confirm the save (see docs/compatibility.md).
+/// the dialog does not move. On a real Windows 11 writing the folder into the name box made the modern
+/// Save dialog confirm the save; this way was then checked on real dialogs (see docs/compatibility.md).
 /// </summary>
 public static class AddressBarOperator
 {
@@ -53,6 +53,15 @@ public static class AddressBarOperator
     public const int ActivationTimeoutMilliseconds = 1500;
     public const int NavigationTimeoutMilliseconds = 4000;
     public const int SettleMilliseconds = 250;
+
+    /// <summary>Carries out a plan made by <see cref="DialogPlanner.Plan"/> for the address bar.</summary>
+    public static DialogRunResult Run(IAddressBarChannel channel, DialogPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        if (plan.Action != EnterAction.NavigateByAddressBar || plan.Folder is null)
+            throw new ArgumentException("Not a plan for the address bar.", nameof(plan));
+        return Run(channel, plan.Folder);
+    }
 
     public static DialogRunResult Run(IAddressBarChannel channel, string folder)
     {
