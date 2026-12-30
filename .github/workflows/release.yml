@@ -119,7 +119,7 @@ jobs:
             gh release upload $tag @files --clobber
           } else {
             $notes = @(
-              "FolderLeap $version for Windows 10 and 11 (64-bit).",
+              "FolderLeap $version for 64-bit Windows. Tested on Windows 11; Windows 10 is expected to work but has not been tested.",
               "",
               "- **FolderLeap-$version-setup.exe**: installer for the current user, no administrator rights needed.",
               "- **FolderLeap-$version-win-x64.zip**: the program alone, to run from any folder.",

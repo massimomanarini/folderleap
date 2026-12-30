@@ -83,6 +83,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      # Real Open and Save dialogs, driven by the same code as the application: the folder changes,
+      # the proposed file name is preserved, nothing is written to disk. Prints the structure of each dialog.
+      - name: Check the file dialog code against real dialogs
+        run: dotnet run -c Release --project tools/FolderLeap.DialogCheck
+
       # Last on purpose: a program with a tray icon on a machine without a user is the least predictable step.
       - name: Smoke test the application (start, index, log)
         shell: pwsh

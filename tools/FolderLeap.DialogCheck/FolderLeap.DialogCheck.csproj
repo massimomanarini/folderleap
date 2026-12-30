@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Windows only. Opens real Open and Save dialogs and drives them with the very same code the application
+    uses (the two files linked below), to check on a real Windows what cannot be checked anywhere else.
+    Run it with:  dotnet run -c Release --project tools/FolderLeap.DialogCheck
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>FolderLeap.DialogCheck</RootNamespace>
+    <ApplicationManifest>..\..\src\FolderLeap.App\app.manifest</ApplicationManifest>
+    <SatelliteResourceLanguages>it</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\FolderLeap.App\NativeMethods.cs" Link="App\NativeMethods.cs" />
+    <Compile Include="..\..\src\FolderLeap.App\FileDialogs.cs" Link="App\FileDialogs.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\FolderLeap.Core\FolderLeap.Core.csproj" />
+  </ItemGroup>
+</Project>
