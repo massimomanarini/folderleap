@@ -34,6 +34,7 @@ internal sealed class SearchForm : Form
         _log = log;
 
         Text = UiText.Get("App.Name");
+        Icon = AppIcon.ForWindows;
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Segoe UI", 11F);

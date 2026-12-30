@@ -7,9 +7,15 @@
     <RootNamespace>FolderLeap.App</RootNamespace>
     <AssemblyName>FolderLeap</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Icon of the .exe file as shown by Explorer. -->
+    <ApplicationIcon>Assets\folderleap.ico</ApplicationIcon>
     <!-- Keep only the Italian satellite resources next to the neutral (English) ones. -->
     <SatelliteResourceLanguages>it</SatelliteResourceLanguages>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- The same icon, readable at run time (tray, windows), also from a single-file executable. -->
+    <EmbeddedResource Include="Assets\folderleap.ico" LogicalName="FolderLeap.App.Assets.folderleap.ico" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\FolderLeap.Core\FolderLeap.Core.csproj" />
   </ItemGroup>

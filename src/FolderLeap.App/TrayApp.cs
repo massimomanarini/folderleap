@@ -59,7 +59,7 @@ internal sealed class TrayApp : ApplicationContext
 
         _tray = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = AppIcon.ForTray,
             Text = UiText.Get("App.Name"),
             ContextMenuStrip = _menu,
             Visible = true,

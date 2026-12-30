@@ -24,6 +24,7 @@ internal sealed class SettingsForm : Form
         _working = AppConfig.Parse(current.ToJson());      // a deep copy, unknown settings included
 
         Text = UiText.Get("Settings.Title");
+        Icon = AppIcon.ForWindows;
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Segoe UI", 10F);
