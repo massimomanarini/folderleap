@@ -9,7 +9,7 @@ Guida pratica per chi ha un PC Windows 11 con l'SDK di .NET 10 e vuole verificar
 | `FolderLeap.Core` (ricerca, scansione, indice salvato, aggiornamento, testi) | Compilato ed eseguito su Linux: tutti i test passati, 1 saltato |
 | Benchmark | Eseguito su Linux |
 | `FolderLeap.App` (finestra, tray, scorciatoia, impostazioni, icona) | Scritto su Linux, dove non si può compilare. **Compilato e avviato su Windows il 30/12/2026**: funziona. I controlli della sezione 6 non sono ancora stati riportati uno per uno |
-| Finestre Apri/Salva e trascinamento (tappa 4) | Regole e procedura provate in Core su Linux con finestre simulate. **La parte che parla con Windows non è mai stata compilata né eseguita**: vedi la sezione 7 |
+| Finestre Apri/Salva e trascinamento (tappa 4) | Regole e procedura provate in Core su Linux con finestre simulate. Finestre Apri provate su Windows 11 il 30/12/2026: funzionano. **Le finestre Salva non vengono comandate**: nella prova la finestra Salva moderna confermava il salvataggio, quindi FolderLeap copia solo il percorso. I controlli 43-45c della sezione 7 valgono quando questa parte sarà riattivata |
 
 Se un comando dà errore, copiare l'intero messaggio: serve così com'è per correggere.
 
@@ -22,11 +22,11 @@ dotnet --list-sdks          # deve comparire una riga 10.0.xxx
 git --version
 ```
 
-Scaricare il ramo di lavoro in una cartella nuova:
+Scaricare il progetto in una cartella nuova:
 
 ```powershell
 cd $HOME\source             # o un'altra cartella a scelta
-git clone -b stage-1-core https://github.com/massimomanarini/folderleap.git
+git clone https://github.com/massimomanarini/folderleap.git
 cd folderleap
 ```
 
@@ -35,7 +35,7 @@ Se il repository è già stato scaricato:
 ```powershell
 cd folderleap
 git fetch origin
-git switch stage-1-core
+git switch main
 git pull
 ```
 
@@ -228,7 +228,7 @@ Premere `Ctrl+Shift+Space` da un programma qualsiasi (per esempio dal Blocco not
 
 ## 7. Controlli manuali della tappa 4: finestre Apri/Salva e trascinamento
 
-Questa parte è stata scritta senza poterla compilare né provare. Conviene seguirla nell'ordine: prima la prova automatica, poi il Blocco note, poi i programmi veri. Gli esiti vanno riportati in `docs/compatibility.md`.
+Le finestre Apri sono state provate su Windows 11; per le finestre Salva oggi il risultato atteso è uno solo: **il percorso viene copiato e nella finestra non cambia nulla**. Conviene seguire la sezione nell'ordine: prima la prova automatica, poi il Blocco note, poi i programmi veri. Gli esiti vanno riportati in `docs/compatibility.md`.
 
 **Regola da tenere d'occhio in ogni prova di salvataggio: il nome del file proposto non deve mai cambiare, e nessun file deve essere salvato o sovrascritto senza che lo si chieda.** Per le prove usare la cartella `FolderLeapProva`, non documenti veri.
 

@@ -4,7 +4,7 @@
 
 Instant folder and file search for Windows. Type two words, land in the right folder, from any app.
 
-> **Status: early development.** The core (search engine, scanning, saved index, background refresh) is implemented and covered by tests. The Windows app (search window, tray icon, hotkey, settings) builds and runs on Windows 11; its manual checklist has not been completed yet. Open/Save dialog integration and drag and drop are implemented but not yet verified on Windows: see the [compatibility table](docs/compatibility.md). The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
+> **Status: early development, usable, no release yet.** Search, tray icon, hotkey, settings, Open dialogs and drag and drop work on Windows 11. Save dialogs are not driven yet: FolderLeap copies the folder path for you to paste. What has been tested with which program is in the [compatibility table](docs/compatibility.md). The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
 
 ## Download
 
@@ -23,11 +23,12 @@ If your files are organized by client, case or project, you walk the same path d
 rossi contracts   →   Clients › Rossi › Contracts
 ```
 
-## Planned features
+## Features
 
 - Search folders and files together, with words in any order
 - One or more archives: local disks, NAS, Google Drive, OneDrive, Dropbox
-- Jump straight to the folder inside Open/Save dialogs, or drag files into an email
+- Jump straight to a folder, or pick a file, inside the standard Open dialog of any program (attach a file in Outlook or Gmail, for example)
+- Drag files from the results into an email or another program: always a copy, never a move
 - Accent-insensitive and typo-tolerant
 - Read-only on your archives, fully local, no telemetry
 
