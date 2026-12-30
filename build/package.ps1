@@ -50,10 +50,14 @@ $output = (Resolve-Path -LiteralPath $OutputDir).Path
 # --- Inno Setup: usually present on the hosted Windows runners, but that is not guaranteed ----------
 
 function Find-Iscc {
-    $folders = @(${env:ProgramFiles(x86)}, $env:ProgramFiles) | Where-Object { $_ }
-    foreach ($folder in $folders) {
-        $candidate = Join-Path $folder 'Inno Setup 6\ISCC.exe'
-        if (Test-Path -LiteralPath $candidate) { return $candidate }
+    # Version 6 or 7, installed for everybody or (as winget may do) for the current user only.
+    $folders = @(${env:ProgramFiles(x86)}, $env:ProgramFiles)
+    if ($env:LOCALAPPDATA) { $folders += (Join-Path $env:LOCALAPPDATA 'Programs') }
+    foreach ($version in 'Inno Setup 6', 'Inno Setup 7') {
+        foreach ($folder in ($folders | Where-Object { $_ })) {
+            $candidate = Join-Path (Join-Path $folder $version) 'ISCC.exe'
+            if (Test-Path -LiteralPath $candidate) { return $candidate }
+        }
     }
     $command = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
     if ($command) { return $command.Source }
