@@ -4,7 +4,7 @@
 
 Instant folder and file search for Windows. Type two words, land in the right folder, from any app.
 
-> **Status: design stage.** There is no usable release yet. The full specification, with a tested reference implementation of the search engine, is in [docs/spec.md](docs/spec.md) (in Italian).
+> **Status: early development, no release yet.** The core (search engine, scanning, saved index, background refresh) is implemented and covered by tests. The Windows app (search window, tray icon, hotkey, settings) is written but still has to be verified on Windows. Open/Save dialog integration and drag and drop are not there yet. The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
 
 ## The idea
 
@@ -24,7 +24,12 @@ rossi contracts   →   Clients › Rossi › Contracts
 
 ## Built with
 
-C# and .NET 10 (WinForms), with no third-party runtime dependencies.
+C# and .NET 10 (WinForms), with no third-party dependencies at all: no NuGet packages, not even for tests.
+
+```
+dotnet run -c Release --project tests/FolderLeap.Core.Tests    # tests (any OS)
+dotnet build -c Release                                        # everything, Windows only
+```
 
 ## License
 

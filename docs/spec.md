@@ -7,7 +7,7 @@ Ricerca istantanea di cartelle e file per Windows 11: scorciatoia, due parole, I
 - **Licenza:** Apache License 2.0, repository pubblico
 - **Descrizione breve (GitHub):** *Instant folder and file search for Windows. Type two words, land in the right folder, from any app.*
 
-Stato: 30/12/2026, versione 2 (strumento generico, non legato a un settore o a un gestionale).
+Stato: 30/12/2026, versione 3. Rispetto alla versione 2: revisione del progetto, tappe 1 e 2 realizzate e provate, tappa 3 scritta ma non ancora compilata (sezione 10).
 
 ---
 
@@ -82,37 +82,51 @@ Per il nuovo Outlook le testimonianze su Ctrl+V sono contrastanti [4][5]: va pro
 
 ## 4. Architettura
 
-**Stack:** C#, .NET 10, WinForms, **nessuna dipendenza esterna** oltre ai pacchetti di test. WinForms e non WPF perché la finestra è una sola e conta partire in fretta e consumare poco.
+**Stack:** C#, .NET 10, WinForms, **nessuna dipendenza esterna**: nessun pacchetto NuGet, nemmeno per i test. WinForms e non WPF perché la finestra è una sola e conta partire in fretta e consumare poco.
 
 ```
 folderleap/
-  FolderLeap.sln
-  README.md            in inglese
-  LICENSE              Apache License 2.0
-  NOTICE               attribuzione all'autore, da mantenere in ogni redistribuzione
+  FolderLeap.slnx        elenco dei progetti
+  Directory.Build.props  impostazioni comuni a tutti i progetti
+  README.md              in inglese
+  LICENSE                Apache License 2.0
+  NOTICE                 attribuzione all'autore, da mantenere in ogni redistribuzione
   src/
-    FolderLeap.Core/   net10.0          indice, ricerca, scansione, snapshot. Nessuna API Windows
-    FolderLeap.App/    net10.0-windows  finestra, tray, scorciatoia, finestre Apri/Salva, appunti
+    FolderLeap.Core/     net10.0          nessuna API Windows
+      Search/            indice, ricerca, punteggio, correzione
+      Indexing/          scansione, indice salvato, regola 3, più archivi, aggiornamento
+      Configuration/     config.json, scorciatoia, log
+      Presentation/      righe dei risultati, testi, riga di stato
+      Resources/         testi in inglese e in italiano (.resx)
+    FolderLeap.App/      net10.0-windows  finestra, tray, scorciatoia, impostazioni
   tests/
-    FolderLeap.Core.Tests/
+    FolderLeap.Core.Tests/   programma da console che esegue i test
   bench/
-    FolderLeap.Bench/  archivio sintetico
+    FolderLeap.Bench/        archivio sintetico
   docs/
-    spec.md            questo file
-    compatibility.md
+    spec.md              questo file
+    testing.md           come compilare, provare e controllare a mano
+    compatibility.md     da creare con i risultati delle verifiche della sezione 3
 ```
 
 - Un eseguibile, istanza singola, icona vicino all'orologio, avvio con Windows (`HKCU\...\Run`, disattivabile).
 - Gira come utente normale (`asInvoker`), mai come amministratore.
 - L'indice in memoria è **immutabile**: chi aggiorna ne costruisce uno nuovo e scambia il riferimento in modo atomico. La ricerca non usa mai lock.
 - Codice, commenti e commit in inglese. Interfaccia in **italiano e inglese** tramite file di risorse, secondo la lingua di Windows.
+- **Tutta la logica che si può provare sta in Core**, compresi i testi dell'interfaccia e la composizione delle righe mostrate. L'App disegna e reagisce ai tasti, niente di più: è la parte che non si può provare in automatico e deve restare piccola.
+
+### Scelte di progetto
+- **`.slnx` invece di `.sln`.** È il formato predefinito di .NET 10: poche righe di XML leggibili, senza identificativi casuali, quindi senza conflitti nei merge. Lo aprono la riga di comando e Visual Studio 2022 17.13 o successivo.
+- **Test senza framework.** `FolderLeap.Core.Tests` è un normale programma da console, senza xUnit né altri pacchetti: è una scelta voluta. Si compila ed esegue ovunque ci sia l'SDK, anche senza rete, e restituisce codice 0 se tutto passa, 1 altrimenti. Per questo **`dotnet test` non si usa**: i comandi sono nella sezione 11.
+- **Avvisi come errori solo in Core**, con `AnalysisLevel` fissato a 10.0: un SDK più recente non può far fallire la compilazione per regole nuove. Nessun `global.json`: va bene qualsiasi SDK 10.
+- **Il progetto App è solo per Windows.** Su Linux o macOS si compilano Core, test e benchmark uno per uno; la soluzione intera lì fallisce perché contiene l'App.
 
 ### File locali, in `%LOCALAPPDATA%\FolderLeap\`
 | File | Contenuto |
 |---|---|
 | `config.json` | archivi, scorciatoia, intervalli, esclusioni |
 | `index-<id>.bin` | ultimo indice valido di ciascun archivio |
-| `usage.json` | quante volte e quando ogni percorso è stato scelto |
+| `usage.json` | quante volte e quando ogni percorso è stato scelto (tappa 5) |
 | `log.txt` | errori e tempi, a rotazione, **senza nomi di file o cartelle** |
 
 ### `config.json`
@@ -125,16 +139,20 @@ folderleap/
   "hotkey": "Ctrl+Shift+Space",
   "language": "auto",
   "minScanIntervalMinutes": 5,
-  "excludeNames": ["desktop.ini", "Thumbs.db", "~$*", "*.tmp", ".git", "node_modules"],
+  "excludeNames": ["desktop.ini", "Thumbs.db", "~$*", "*.tmp", ".git", "node_modules",
+                   "$RECYCLE.BIN", "System Volume Information"],
   "prefetchMaxMB": 20,
   "dropFolder": { "enabled": false, "path": "%USERPROFILE%\\FolderLeap Drop", "cleanupHours": 24 }
 }
 ```
-- `kind`: `local`, `network` o `cloud`. Proposto in automatico, modificabile. Il precaricamento (6.5) vale solo per `cloud`.
-- `label`: il nome mostrato, e anche **cercabile**. "progetti rossi contratti" distingue due archivi che contengono entrambi "Rossi".
+- `id`: lettere minuscole, cifre, `-` e `_`, al massimo 40 caratteri. Dà il nome al file dell'indice, quindi non può contenere altro. Lo propone il programma a partire dal nome.
+- `kind`: `local`, `network` o `cloud`. Per ora il programma propone `network` per i percorsi `\\server\...` e `local` per gli altri; `cloud` si imposta a mano. Servirà al precaricamento (6.5).
+- `label`: il nome mostrato, e anche **cercabile**. "progetti rossi contratti" distingue due archivi che contengono entrambi "Rossi". Due archivi non possono avere lo stesso nome.
+- `excludeNames`: nomi di file o cartelle da ignorare; `*` vale per qualsiasi testo, `?` per un carattere, maiuscole e minuscole sono equivalenti. In una cartella esclusa non si entra.
+- `prefetchMaxMB` e `dropFolder` riguardano la tappa 5. Il programma non li usa ancora, ma li conserva quando salva il file, come ogni altra voce che non conosce.
 - Gli archivi si aggiungono da una finestra di impostazioni; il file resta modificabile a mano.
 - Due archivi non possono essere uno dentro l'altro: avvisare e rifiutare.
-- Scorciatoia: evitare `Ctrl+Alt+...`, che sulla tastiera italiana equivale ad AltGr. Se è occupata, avvisare e farne scegliere un'altra.
+- Scorciatoia: uno o più tra `Ctrl`, `Alt`, `Shift`, `Win`, più un tasto. `Ctrl+Alt+...` viene rifiutata, perché su molte tastiere, quella italiana compresa, equivale ad AltGr. Se è occupata da un altro programma, avvisare e farne scegliere un'altra.
 
 ---
 
@@ -146,27 +164,65 @@ folderleap/
 3. **Mai sostituire un indice buono con uno rotto.** Vale per ogni archivio separatamente: se la radice non è raggiungibile, o la scansione trova oltre il 30% di elementi in meno, tenere il precedente, riprovare e segnalarlo. Dopo due scansioni concordanti il calo è reale e si accetta.
 4. **Sola lettura.** Il programma non crea, sposta, rinomina o cancella nulla dentro gli archivi.
 
+### La regola 3 in dettaglio
+Le quattro regole restano quelle scritte sopra. Questi sono i casi che il codice (`SnapshotGuard`) distingue, per ogni archivio:
+
+| La scansione... | Cosa succede |
+|---|---|
+| non riesce a leggere la radice | L'indice precedente resta. Stato "non raggiungibile" |
+| perde la radice a metà | La scansione è nulla, come sopra. Non si tiene un risultato a metà |
+| trova almeno il 70% degli elementi di prima | Accettata |
+| ne trova meno del 70% | L'indice precedente resta, e si ricorda il numero trovato |
+| ne trova di nuovo meno del 70%, e il numero differisce al più del 10% da quello ricordato | Accettata: due scansioni concordano, il calo è reale |
+| ne trova di nuovo meno del 70%, ma un numero diverso | L'indice precedente resta; si ricorda il nuovo numero |
+| non trova **nulla**, e prima c'erano elementi | **Mai accettata da sola**, nemmeno se si ripete |
+
+L'ultimo caso è stato aggiunto in fase di progetto. Un'unità cloud montata ma non ancora popolata, o una condivisione di rete collegata a un disco assente, si presentano come una cartella vuota: con la sola regola delle due scansioni concordanti, dopo pochi minuti l'indice verrebbe azzerato proprio quando serve. Chi svuota davvero un archivio lo toglie dalle impostazioni.
+
+Le due scansioni concordanti sono consecutive, quindi distanti almeno quanto l'intervallo tra scansioni. Lo stato in attesa non si salva: dopo un riavvio si riparte dall'indice salvato e servono di nuovo due scansioni.
+
 ### Scansione
-- `FileSystemEnumerable<T>`, in profondità, un thread a bassa priorità per archivio.
-- Un errore su una cartella non ferma la scansione: si logga e si conservano i dati precedenti di quel ramo.
+- Una cartella alla volta con `FileSystemEnumerable<T>`, un thread a bassa priorità per archivio. Si leggono solo nome, tipo e attributo di collegamento.
+- **Ordine stabile.** Gli elementi di una cartella sono ordinati per nome e restano vicini; ogni cartella viene dopo la propria cartella superiore. Due scansioni dello stesso contenuto danno lo stesso identico elenco: a parità di punteggio l'ordine dei risultati non cambia da una scansione all'altra, e si riconosce subito se non è cambiato nulla.
+- **Ogni padre prima dei suoi figli**: l'algoritmo di ricerca si basa su questo, e la costruzione dell'indice lo verifica.
+- Giunzioni e collegamenti simbolici si elencano ma non si seguono, per evitare cicli.
+- I file nascosti o di sistema non si scartano in base agli attributi: decide solo `excludeNames`, che è visibile e modificabile.
 - Percorsi oltre 260 caratteri: `longPathAware` nel manifest.
-- Non seguire giunzioni e collegamenti simbolici, per evitare cicli.
-- L'ordine deve garantire **ogni padre prima dei suoi figli**: l'algoritmo di ricerca si basa su questo.
+
+### Errori durante la scansione
+Un errore su una cartella non ferma la scansione. Cosa resta dipende dal tipo di errore:
+
+| Errore sulla cartella | Cosa resta nell'indice |
+|---|---|
+| Errore di lettura (rete, dispositivo) | La cartella con **il contenuto che aveva nell'indice precedente** |
+| Accesso negato | La cartella, vuota. Ciò che l'utente non può più vedere non resta (sezione 9) |
+| Cartella sparita nel frattempo | La cartella, vuota; alla scansione successiva sparisce |
+| Errore sulla radice, o radice sparita mentre una cartella dà errore | Nessun risultato: vale la regola 3 |
+
+Nel log finiscono solo i conteggi (cartelle fallite, conservate, negate) e il tipo di errore, mai i nomi. Il contenuto conservato resta finché la cartella non torna leggibile.
 
 ### Più archivi, un solo indice
-Ogni archivio si scansiona e si salva per conto suo. In memoria gli elenchi si accodano in un unico indice: la radice di ciascuno è un nodo con `Parent = -1` e nome uguale a `label`. Il percorso reale si ottiene sostituendo quel nodo con `path`.
+Ogni archivio si scansiona, si giudica e si salva per conto suo (`Catalog`). In memoria gli elenchi si accodano in un unico indice: la radice di ciascuno è un nodo con `Parent = -1` e nome uguale a `label`. Il percorso reale si ottiene sostituendo quel nodo con `path`. Un archivio non ancora letto ha comunque il suo nodo, così il nome si trova da subito.
+
+Gli identificativi dei risultati valgono per **una** versione dell'indice. Chi cerca tiene il riferimento alla versione usata finché ha finito.
 
 ### Come resta aggiornato
-1. **All'avvio** carica gli `index-<id>.bin` e si può cercare subito; poi parte una scansione completa.
-2. **Scansione periodica** con intervallo adattivo per archivio: `max(5 minuti, 20 × durata dell'ultima scansione)`, così non occupa mai più del 5% circa del tempo.
-3. **Aggiornamento mirato:** quando l'utente apre una cartella nei risultati, il programma la rilegge al momento. Ciò che si vede dentro una cartella è quindi sempre attuale.
-4. **`FileSystemWatcher`** come accelerazione: una notifica fa riscansionare il ramo interessato, raggruppando gli eventi per 2 secondi. In caso di overflow del buffer, scansione completa.
+1. **All'avvio** carica gli `index-<id>.bin` e si può cercare subito; poi parte una scansione completa di ogni archivio.
+2. **Scansione periodica** con intervallo adattivo per archivio: `max(minScanIntervalMinutes, 20 × durata dell'ultima scansione)`, così non occupa mai più del 5% circa del tempo.
+3. **Contenuto di una cartella:** quando l'utente apre una cartella nei risultati (→), il programma la rilegge al momento. Ciò che si vede dentro è quindi sempre attuale, anche se l'indice non lo è ancora.
+4. **`FileSystemWatcher`** come accelerazione: una notifica di creazione, eliminazione o rinomina **anticipa la scansione completa** di quell'archivio. Gli eventi si raggruppano per 2 secondi, e una scansione da notifica non parte prima di 10 secondi (o due volte la durata dell'ultima) dalla fine della precedente. Le notifiche su nomi esclusi si ignorano. In caso di errore o overflow del buffer: scansione completa e nuovo watcher.
 5. **"Aggiorna ora"** nel menu e con F5.
 
-Non servono strutture incrementali: costruire l'indice in memoria da 100.000 nomi già letti richiede meno di 100 ms (sezione 7). Si ricostruisce per intero e si scambia.
+Se una scansione trova esattamente gli stessi elementi, l'indice in memoria non si tocca e il file non si riscrive.
+
+Rispetto alla prima stesura, la notifica non fa riscansionare il singolo ramo ma tutto l'archivio. È più semplice, e coerente con il fatto che le notifiche non sono affidabili ovunque (sezione 2). La riscansione per rami conviene solo se la verifica V1 mostra scansioni lunghe: in quel caso si aggiunge.
+
+Non servono strutture incrementali: costruire l'indice in memoria da 100.000 nomi già letti richiede circa 60 ms (sezione 7). Si ricostruisce per intero e si scambia.
 
 ### `index-<id>.bin`
-Formato binario semplice: intestazione con versione e percorso, conteggio, poi `parent`, `isDir`, nome in UTF-8, e un hash finale. Si scrive su file temporaneo e si sostituisce. Se versione, percorso o hash non tornano, si ignora e si riscansiona.
+Formato binario, little endian: sigla `FLIX`, versione, data della scansione, percorso della radice, numero di elementi; poi per ogni elemento `parent`, `isDir` e nome; in fondo lo SHA-256 di tutto ciò che precede. I nomi sono salvati in UTF-16 così come sono, perché Windows ammette nomi che non sono Unicode valido e in UTF-8 andrebbero persi.
+
+Si scrive su file temporaneo e si sostituisce. Se manca, se sigla, versione, percorso o hash non tornano, o se il contenuto viola una regola dell'indice, il file si ignora senza errori e si riscansiona.
 
 ---
 
@@ -188,7 +244,7 @@ Una casella e sotto fino a 50 risultati, al centro dello schermo attivo. Si crea
 ```
 - Parole trovate in evidenza, percorso accorciato al centro se lungo.
 - Con un solo archivio configurato il suo nome non si mostra.
-- Casella vuota: ultime 10 voci usate.
+- Casella vuota: ultime 10 voci usate (tappa 5).
 - Nessun risultato: si cerca con la correzione e si mostra "Risultati per: rossi contratti".
 - Barra di stato solo quando serve: "Clienti: non raggiungibile, indice di 40 minuti fa".
 - Lista virtuale, supporto a schermi con scale diverse (`PerMonitorV2`), tema chiaro e scuro.
@@ -218,7 +274,11 @@ Prima di mostrarsi, il programma memorizza la finestra attiva.
 | Tipo incerto | Come Salva | Come Salva |
 | Qualsiasi altra | Apre in Esplora risorse | Apre il file |
 
-**Aggancio.** Le finestre standard hanno classe `#32770`; il campo "Nome file" è in genere il controllo 1148 (Apri) o 1001 (Salva): da confermare con Spy++ o Accessibility Insights. Si scrive il percorso nel campo e si conferma. Se il campo non si trova o la finestra non reagisce entro 500 ms: copiare il percorso negli appunti e avvisare.
+**Aggancio (tappa 4, da verificare su Windows).** Le finestre standard hanno classe `#32770`, la stessa di ogni finestra di dialogo: si riconoscono dal campo "Nome file", in genere il controllo 1148 (Apri) o 1001 (Salva), da confermare con Spy++ o Accessibility Insights. Si scrive il percorso nel campo e si conferma. Tre precauzioni, aggiunte in fase di progetto perché scrivere un percorso nel campo del nome è proprio l'operazione che può violare la regola sulle finestre Salva:
+
+1. **Prima di scrivere, leggere e conservare il testo del campo.** Dopo lo spostamento, se il campo non contiene più il nome proposto, lo si rimette. È questo che garantisce "mantenendo il nome proposto", qualunque cosa faccia la finestra.
+2. **Il percorso di una cartella si scrive sempre con la barra finale** (`...\Contratti\`), dopo aver controllato che la cartella esista. Senza la barra, se la cartella non c'è più la finestra Salva potrebbe prenderlo per il nome di un nuovo file e il programma di destinazione lo salverebbe.
+3. **In caso di dubbio non si conferma nulla.** Se il campo non si trova, se la finestra appartiene a un programma avviato come amministratore (i messaggi non arrivano), o se non reagisce entro 500 ms: rimettere il testo originale, copiare il percorso negli appunti e avvisare.
 
 Nessuna regola dedicata a singoli programmi. Nessuna simulazione di clic a coordinate, nessun hook globale della tastiera (basta `RegisterHotKey`): meno fragile e meno sospetto per gli antivirus.
 
@@ -239,7 +299,7 @@ Le copie si eliminano dopo 24 ore. FolderLeap cancella **solo i file che ha crea
 
 ## 7. Motore di ricerca
 
-Codice di riferimento completo nell'**Appendice A**: compilato e provato, è la base da cui partire.
+Il codice è in `src/FolderLeap.Core/Search/` (Appendice A). Parte dal codice di riferimento della versione 2 di questo documento; le differenze sono elencate in fondo alla sezione.
 
 ### Idea
 Non si confronta mai il percorso intero. Per ogni elemento si tiene la qualità con cui ogni parola è stata trovata **nel suo nome o in quello di una cartella superiore**. Poiché il padre precede i figli, basta una sola passata: il figlio eredita dal padre e aggiunge ciò che trova nel proprio nome.
@@ -249,8 +309,16 @@ Due effetti utili:
 - **Risultati puliti:** un elemento compare solo se il *suo* nome contiene almeno una delle parole. "rossi contratti" mostra la cartella Contratti, non i 200 file che contiene.
 
 ### Normalizzazione
-Minuscole, senza accenti, punteggiatura trasformata in spazio: "Caffè Brusà" → `caffe brusa`.
-**Non attivare `InvariantGlobalization`**: nella prova ha disattivato la rimozione degli accenti senza dare errori.
+Minuscole, senza accenti; ogni sequenza di caratteri che non sono lettere o cifre diventa un solo spazio; niente spazi all'inizio e alla fine. "Caffè_Brusà.PDF" → `caffe brusa pdf`. L'estensione è quindi una parola come le altre, e "(Rossi)" vale come "Rossi".
+
+**Non attivare `InvariantGlobalization`**: disattiva la rimozione degli accenti senza dare errori. Per questo il programma lo controlla da solo alla costruzione dell'indice e, se gli accenti non si possono togliere, si ferma con un messaggio chiaro.
+
+I nomi che non sono Unicode valido non bloccano l'indice: il carattere irregolare vale come separatore.
+
+### Parole della ricerca
+- Le parole ripetute contano una volta sola.
+- Si considerano le prime **16 parole distinte**; le eventuali successive si ignorano. Il codice di riferimento si fermava a 8 senza dirlo: una nona parola inesistente non toglieva alcun risultato.
+- Due parole diverse possono essere soddisfatte dalla stessa parola del nome: "ros rossi" trova Rossi. È voluto: mentre si scrive, l'ultima parola è quasi sempre incompleta.
 
 ### Punteggio
 | Parola trovata come | Punti |
@@ -260,28 +328,58 @@ Minuscole, senza accenti, punteggiatura trasformata in spazio: "Caffè Brusà" �
 | inizio di parola | 70 |
 | dentro una parola | 40 |
 
-Media dei punti × 10, più 150 se è una cartella, meno 20 per ogni livello di profondità, più 15 per ogni uso recente fino a 150. I pesi vanno raccolti in un solo punto del codice, per tararli con ricerche vere.
+Media dei punti × 10, più 150 se è una cartella, meno 20 per ogni livello di profondità, più 15 per ogni uso recente fino a 10 usi (150 punti). Tutti i pesi sono in un solo file, `Scoring.cs`, per tararli con ricerche vere.
 
-A parità di punti vince l'archivio elencato per primo in `config.json`; dopo qualche uso decide l'abitudine dell'utente.
+**A parità di punti** vince l'elemento che viene prima nell'indice: quindi l'archivio elencato per primo in `config.json` e, dentro una cartella, l'ordine alfabetico. Dopo qualche uso decide l'abitudine dell'utente.
+
+**Uso recente.** Per ogni percorso si salvano un contatore e la data dell'ultimo uso. Il contatore si dimezza ogni 30 giorni e aumenta di 1 a ogni uso; alla ricerca si passa il valore arrotondato, al massimo 10. Un uso solo pesa 15 punti e dopo due mesi non pesa più; una cartella usata ogni giorno resta al massimo. Le funzioni di calcolo sono in `Scoring.cs`; il salvataggio in `usage.json` è della tappa 5.
 
 ### Errori di battitura
-Solo se la ricerca non trova nulla: ogni parola sconosciuta si sostituisce con la più vicina tra quelle presenti negli archivi (1 errore fino a 7 lettere, 2 da 8 in su; sotto le 4 lettere o se inizia con una cifra non si corregge).
+Solo se la ricerca non trova nulla. Ogni parola che **non compare in nessun nome** si sostituisce con la più vicina tra le parole degli archivi:
+- 1 errore fino a 7 lettere, 2 da 8 in su (inserimento, cancellazione, sostituzione, scambio di due lettere vicine);
+- non si correggono le parole sotto le 4 lettere, sopra le 64, o che contengono cifre: i codici non sono errori di battitura, e non sono nemmeno candidati per la correzione;
+- a pari distanza vince la parola più frequente, poi l'ordine alfabetico: il risultato non dipende dall'ordine di scansione.
+
+Se anche la ricerca corretta non trova nulla, non si mostra alcuna correzione. `SearchWithCorrection` fa tutto questo in una chiamata.
 
 ### Misure
-Archivio sintetico, macchina Linux con 2 core, un solo thread. Indicative: vanno ripetute su PC Windows reali.
+Archivio sintetico, macchina Linux con 2 core, un solo thread, .NET 10.0.16, build Release. Misurate il 30/12/2026 con `bench/FolderLeap.Bench`. Indicative: vanno ripetute su PC Windows reali, e su questa macchina oscillano del 20-30% da un'esecuzione all'altra.
 
-| Elementi | Costruzione indice | 2 parole | 3 parole | 1 lettera (caso peggiore) |
-|---|---|---|---|---|
-| 103.000 | 85 ms | 2,0 ms | 3,3 ms | 5,1 ms |
-| 501.000 | 225 ms | 12 ms | 18 ms | 26 ms |
-| 1.302.000 | 562 ms | 34 ms | 49 ms | 71 ms |
+| Elementi | Costruzione indice | Memoria dell'indice | 2 parole | 3 parole | 1 lettera (caso peggiore) | Con correzione |
+|---|---|---|---|---|---|---|
+| 103.000 | 63 ms | 16 MB | 0,9 ms | 2,2 ms | 3,1 ms | 4,7 ms |
+| 501.000 | 124 ms | 88 MB | 7,3 ms | 13 ms | 24 ms | 27 ms |
+| 1.302.000 | 328 ms | 232 MB | 27 ms | 41 ms | 46 ms | 82 ms |
 
-(Mediane su 200 ricerche. La costruzione esclude la lettura dal disco.)
+(Mediane su 200 ricerche, 20 per la correzione. La costruzione esclude la lettura dal disco. La memoria comprende i nomi originali. "Con correzione" è una ricerca di 3 parole con un errore: ricerca a vuoto, correzione e seconda ricerca.)
 
-Da qui la scelta: **niente SQLite, niente indice a trigrammi, niente multi-thread**. Aggiungerebbero complessità senza un vantaggio percepibile. Solo oltre il milione di elementi conviene dividere il lavoro per rami su più core.
+Nella stessa sessione il codice di riferimento, sul suo archivio sintetico quasi identico, ha dato per 2 parole 2,1 / 12 / 33 ms e per la costruzione 87 / 271 / 635 ms.
+
+Da qui la scelta: **niente SQLite, niente indice a trigrammi, niente multi-thread**. Aggiungerebbero complessità senza un vantaggio percepibile. Solo oltre il milione di elementi conviene dividere il lavoro per rami su più core, e ridurre la memoria (oggi circa 170 byte per elemento).
 
 ### Collegamento con la casella
 Ricerca fuori dal thread dell'interfaccia; ogni tasto annulla la ricerca precedente (`CancellationToken`). Nessun ritardo artificiale tra tasto e ricerca.
+
+### Cosa è cambiato rispetto al codice di riferimento
+| Cambiamento | Motivo |
+|---|---|
+| L'indice si costruisce solo con `NameIndexBuilder`, che controlla: padre prima dei figli, solo le cartelle hanno figli, le radici sono cartelle, nomi non vuoti | Prima gli array erano pubblici e modificabili, e un ordine sbagliato dava risultati errati senza alcun errore |
+| La profondità si calcola, non si riceve; oltre 255 livelli resta 255 | Non può più essere incoerente con i padri, né andare in overflow |
+| 16 parole invece di 8, senza ripetizioni | Vedi "Parole della ricerca" |
+| Separatori compressi, niente spazi ai bordi | "(Rossi)" e "_Rossi_" ora valgono come nome intero |
+| Nomi non Unicode validi | Prima bloccavano la costruzione di tutto l'indice |
+| Tutti i segni diacritici si tolgono, non solo quelli senza spaziatura | In alcune scritture le parole venivano spezzate |
+| Firma con un bit per ogni lettera e per ogni cifra | Prima le cifre condividevano i bit con le lettere da `p` a `y`: cercando "2024" passavano il filtro anche nomi senza cifre. Il risultato non cambia, il filtro è più preciso (effetto non misurato a parte) |
+| Correzione: una parola è "nota" se compare in un nome qualsiasi; scelta deterministica; niente codici | Prima "fattura", presente solo in "Fattura2024", poteva diventare "fatture" |
+| Controllo sugli argomenti: `usage` della lunghezza giusta, `max` non negativo | Prima un errore di chi chiama diventava un'eccezione incomprensibile o un'allocazione enorme |
+| Costruzione senza stringhe intermedie | Da 1,4 a 2 volte più veloce nelle misure qui sopra, e senza le copie temporanee di tutto il testo |
+
+### Valutato e lasciato com'è
+- **I quattro livelli di qualità e i pesi.** Non ci sono ancora ricerche vere su cui tararli.
+- **La regola del "proprio nome".** Ha un effetto discutibile: cercando "rossi", un file `Lettera Rossi.pdf` dentro la cartella Rossi eredita i 100 punti della cartella e può precedere una cartella `Rossini` di un altro cliente. Resta sotto la cartella Rossi, e di solito è ciò che si vuole; va rivisto con dati reali.
+- **Gli apostrofi diventano spazi.** "D'Angelo" si trova con "angelo" o "d'angelo"; "dangelo" passa dalla correzione.
+- **La correzione vale per parole complete.** Mentre si scrive una parola con un errore, finché non è finita la lista può restare vuota. Correggere anche i prefissi è possibile ma con parole corte produce troppe false corrispondenze: da decidere dopo le prime prove d'uso.
+- **Testo normalizzato in UTF-16.** In Latin-1 occuperebbe la metà, ma servirebbe un secondo percorso per gli altri alfabeti.
 
 ---
 
@@ -295,7 +393,7 @@ Obiettivi da verificare, non misure.
 | Tasto → risultati, 100.000 elementi | < 30 ms |
 | Avvio → ricerca possibile, da indice salvato | < 1 s |
 | CPU a riposo | circa 0% |
-| Memoria con 100.000 elementi | < 150 MB |
+| Memoria con 100.000 elementi | < 150 MB (l'indice da solo ne occupa circa 16, sezione 7) |
 | File cloud scaricati durante la scansione | 0 |
 
 ---
@@ -311,27 +409,47 @@ Obiettivi da verificare, non misure.
 
 ## 10. Tappe
 
-| # | Contenuto | È finita quando |
-|---|---|---|
-| 1 | Core: indice, ricerca, test, benchmark | Tutti i test dell'Appendice B passano |
-| 2 | Scansione, più archivi, indice salvato, aggiornamento | Scollegando un archivio il suo indice resta e gli altri continuano ad aggiornarsi |
-| 3 | Finestra, tray, scorciatoia, impostazioni, apertura in Esplora risorse, copia | **Prima versione usabile: farla provare qui** |
-| 4 | Trascinamento e aggancio Apri/Salva | Tabella di compatibilità compilata; il nome proposto in Salva non cambia mai |
-| 5 | Uso recente, precaricamento, cartella di appoggio | Obiettivi della sezione 8 misurati su un PC reale |
-| 6 | Distribuzione: installer, firma, aggiornamenti, README | Installazione pulita su un PC senza strumenti di sviluppo |
+| # | Contenuto | È finita quando | Stato al 30/12/2026 |
+|---|---|---|---|
+| 1 | Core: indice, ricerca, test, benchmark | Tutti i test dell'Appendice B passano | **Fatta e provata** (Linux) |
+| 2 | Scansione, più archivi, indice salvato, aggiornamento | Scollegando un archivio il suo indice resta e gli altri continuano ad aggiornarsi | **Fatta e provata** (Linux, con cartelle temporanee). Da ripetere su Windows e su archivi veri |
+| 3 | Finestra, tray, scorciatoia, impostazioni, apertura in Esplora risorse, copia | **Prima versione usabile: farla provare qui** | **Scritta, mai compilata né eseguita.** Si compila e si prova su Windows seguendo `docs/testing.md` |
+| 4 | Trascinamento e aggancio Apri/Salva | Tabella di compatibilità compilata; il nome proposto in Salva non cambia mai | Da fare |
+| 5 | Uso recente, precaricamento, cartella di appoggio | Obiettivi della sezione 8 misurati su un PC reale | Da fare |
+| 6 | Distribuzione: installer, firma, aggiornamenti, README | Installazione pulita su un PC senza strumenti di sviluppo | Da fare |
+
+### Cosa manca alla tappa 3 rispetto alla sezione 6
+Rinviato di proposito, per tenere piccola la parte che non si è potuta compilare:
+- parole trovate in evidenza: le cartelle sono in grassetto, i file in carattere normale;
+- icone per tipo di file nelle righe (regola 2 della sezione 5);
+- tema scuro;
+- ultime 10 voci usate a casella vuota: dipende dall'uso recente, tappa 5;
+- Invio dentro le finestre Apri/Salva: tappa 4. Per ora Invio apre sempre la cartella in Esplora risorse o il file.
 
 ---
 
 ## 11. Compilazione
 
+Istruzioni passo passo, con la lista dei controlli manuali, in `docs/testing.md`. In breve, da PowerShell nella cartella del repository:
+
 ```powershell
 winget install Microsoft.DotNet.SDK.10
-dotnet test
+
+dotnet run -c Release --project tests/FolderLeap.Core.Tests     # test: deve finire con "0 failed"
+dotnet run -c Release --project bench/FolderLeap.Bench          # benchmark, circa un minuto
+dotnet build -c Release                                         # tutto, App compresa (solo Windows)
+
 dotnet publish src/FolderLeap.App -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:PublishReadyToRun=true `
   -p:IncludeNativeLibrariesForSelfExtract=true
 ```
-Non usare `PublishTrimmed` né `PublishAot`: con WinForms non sono una strada supportata. Del progetto è stato compilato e provato solo il motore (Appendice A); la parte Windows è da verificare.
+
+- **Non si usa `dotnet test`**: i test sono un programma da console (sezione 4).
+- Su Linux e macOS funzionano i primi due comandi e `dotnet build src/FolderLeap.Core`. `dotnet build` sull'intera soluzione fallisce con l'errore `NETSDK1100`, perché comprende il progetto per Windows.
+- Non usare `PublishTrimmed` né `PublishAot`: con WinForms non sono una strada supportata.
+- Il progetto non usa pacchetti NuGet. La pubblicazione `--self-contained` scarica però da nuget.org i componenti di .NET da includere nell'eseguibile: serve la rete.
+
+**Cosa è stato provato davvero.** Core, test e benchmark sono stati compilati ed eseguiti su Linux. Il progetto App è stato scritto senza poterlo compilare: va considerato non verificato finché non passa i controlli di `docs/testing.md` su un PC Windows.
 
 ---
 
@@ -343,11 +461,14 @@ Non usare `PublishTrimmed` né `PublishAot`: con WinForms non sono una strada su
 
 ## 13. Istruzioni per chi sviluppa (anche Claude Code)
 - Seguire le tappe in ordine.
-- Partire dal codice dell'Appendice A e non riscriverlo senza un benchmark che lo giustifichi.
+- Il motore di ricerca non si riscrive senza un benchmark che lo giustifichi, e senza che il confronto casuale con l'implementazione di controllo (`OracleTests`) continui a passare.
 - Non negoziabili: le quattro regole della sezione 5, il trascinamento in sola copia, la regola sulle finestre Salva.
 - Una richiesta specifica di un cliente si risolve con un'opzione generica, o non entra nel progetto.
 - Il repository è pubblico: nessun dato, nome o percorso reale in codice, test, issue o commit.
 - Ogni difetto di ricerca segnalato diventa prima un test, poi una correzione.
+- La logica nuova va in Core con i suoi test. Nell'App entra solo ciò che richiede Windows.
+- I pesi del punteggio si cambiano in `Scoring.cs` **e** nell'implementazione di controllo dei test, che li riporta apposta come numeri: una modifica involontaria fa fallire i test.
+- Nessun pacchetto NuGet senza una decisione esplicita.
 
 ---
 
@@ -362,214 +483,30 @@ Non usare `PublishTrimmed` né `PublishAot`: con WinForms non sono una strada su
 
 ## Appendice A: motore di ricerca
 
-`src/FolderLeap.Core/NameIndex.cs`. Prima di `Build()` va rispettato l'ordine padre → figli.
+Il codice non è più riportato qui: vive in `src/FolderLeap.Core/Search/`.
 
+| File | Contenuto |
+|---|---|
+| `NameIndex.cs` | l'indice e la ricerca |
+| `NameIndex.Correction.cs` | correzione degli errori di battitura |
+| `NameIndexBuilder.cs` | costruzione dell'indice e controllo delle sue regole |
+| `TextNormalizer.cs` | minuscole, accenti, separatori |
+| `Scoring.cs` | tutti i pesi e il calcolo dell'uso recente |
+
+Uso:
 ```csharp
-using System.Globalization;
-using System.Text;
+var builder = new NameIndexBuilder();
+int root = builder.Add("Clienti", -1, isDirectory: true);      // -1: radice di un archivio
+int rossi = builder.Add("Rossi", root, isDirectory: true);     // il padre va aggiunto prima dei figli
+builder.Add("Contratto.pdf", rossi, isDirectory: false);
+NameIndex index = builder.Build();
 
-namespace FolderLeap.Core;
-
-public readonly record struct Hit(int Id, int Score);
-
-/// Immutable index. Invariant: a parent always precedes its children (Parent[i] < i).
-public sealed class NameIndex
-{
-    public required string[] Names;    // original name, for display
-    public required int[] Parent;      // -1 = configured root
-    public required bool[] IsDir;
-    public required byte[] Depth;      // 0 = root
-    char[] _text = [];                 // all normalized names, back to back
-    int[] _start = [];                 // name i is _start[i].._start[i+1]
-    ulong[] _sig = [];                 // signature: which characters occur in the name
-
-    public int Count => Names.Length;
-
-    /// Lowercase, no diacritics, every separator becomes a space.
-    public static string Normalize(string s)
-    {
-        var sb = new StringBuilder(s.Length);
-        foreach (var c in s.Normalize(NormalizationForm.FormD))
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark) continue;
-            sb.Append(char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : ' ');
-        }
-        return sb.ToString();
-    }
-
-    static ulong Sig(ReadOnlySpan<char> s)
-    {
-        ulong m = 0;
-        foreach (var c in s) if (c != ' ') m |= 1UL << (c & 63);
-        return m;
-    }
-
-    public void Build()
-    {
-        var sb = new StringBuilder();
-        _start = new int[Count + 1];
-        _sig = new ulong[Count];
-        for (int i = 0; i < Count; i++)
-        {
-            _start[i] = sb.Length;
-            var n = Normalize(Names[i]);
-            _sig[i] = Sig(n);
-            sb.Append(n);
-        }
-        _start[Count] = sb.Length;
-        _text = sb.ToString().ToCharArray();
-        BuildVocab();
-    }
-
-    /// 0 = absent, 40 = inside a word, 70 = word prefix, 90 = whole word, 100 = whole name
-    static int Quality(ReadOnlySpan<char> name, ReadOnlySpan<char> tok)
-    {
-        int best = 0, from = 0;
-        while (true)
-        {
-            int p = name[from..].IndexOf(tok);
-            if (p < 0) return best;
-            p += from;
-            bool begin = p == 0 || name[p - 1] == ' ';
-            bool end = p + tok.Length == name.Length || name[p + tok.Length] == ' ';
-            if (begin && end) return tok.Length == name.Length ? 100 : 90;
-            best = Math.Max(best, begin ? 70 : 40);
-            from = p + 1;
-        }
-    }
-
-    public List<Hit> Search(string query, int max, ReadOnlySpan<int> usage = default, CancellationToken ct = default)
-    {
-        var toks = Normalize(query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        int k = Math.Min(toks.Length, 8);
-        if (k == 0) return [];
-        var sigs = new ulong[k];
-        for (int t = 0; t < k; t++) sigs[t] = Sig(toks[t]);
-        // one byte per token: best quality found along the path
-        var acc = System.Buffers.ArrayPool<ulong>.Shared.Rent(Count);
-        var top = new PriorityQueue<Hit, (int, int)>(max + 1);
-        try
-        {
-            for (int i = 0; i < Count; i++)
-            {
-                if ((i & 0x3FFF) == 0) ct.ThrowIfCancellationRequested();
-                int par = Parent[i];
-                ulong inherited = par < 0 ? 0 : acc[par], q = inherited;
-                ulong sig = _sig[i];
-                var name = _text.AsSpan(_start[i], _start[i + 1] - _start[i]);
-                bool own = false;
-                for (int t = 0; t < k; t++)
-                {
-                    if ((sigs[t] & ~sig) != 0) continue;       // a character is missing: reject at once
-                    int v = Quality(name, toks[t]);
-                    if (v == 0) continue;
-                    own = true;
-                    int sh = t * 8;
-                    if (v > (int)((q >> sh) & 0xFF)) q = (q & ~(0xFFUL << sh)) | ((ulong)v << sh);
-                }
-                acc[i] = q;
-                if (!own) continue;                             // nothing new here: an ancestor already covers it
-                int score = 0; bool all = true;
-                for (int t = 0; t < k; t++)
-                {
-                    int v = (int)((q >> (t * 8)) & 0xFF);
-                    if (v == 0) { all = false; break; }
-                    score += v;
-                }
-                if (!all) continue;
-                score = score * 10 / k + (IsDir[i] ? 150 : 0) - Depth[i] * 20;
-                if (!usage.IsEmpty) score += Math.Min(usage[i], 10) * 15;
-                top.Enqueue(new Hit(i, score), (score, -i));
-                if (top.Count > max) top.Dequeue();
-            }
-        }
-        finally { System.Buffers.ArrayPool<ulong>.Shared.Return(acc); }
-        var res = new List<Hit>(top.Count);
-        while (top.TryDequeue(out var h, out _)) res.Add(h);
-        res.Reverse();
-        return res;
-    }
-
-    // --- typo correction: only used when Search finds nothing ---
-    Dictionary<string, int> _vocab = [];   // word -> number of occurrences
-
-    void BuildVocab()
-    {
-        var v = new Dictionary<string, int>();
-        var look = v.GetAlternateLookup<ReadOnlySpan<char>>();
-        for (int i = 0; i < Count; i++)
-        {
-            var n = _text.AsSpan(_start[i], _start[i + 1] - _start[i]);
-            foreach (var r in n.Split(' '))
-            {
-                var w = n[r];
-                if (w.Length < 4 || char.IsDigit(w[0])) continue;
-                look.TryGetValue(w, out int c);
-                look[w] = c + 1;
-            }
-        }
-        _vocab = v;
-    }
-
-    /// Replaces unknown words with the closest known one; null if there is nothing to correct.
-    public string? Correct(string query)
-    {
-        var toks = Normalize(query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        bool changed = false;
-        for (int t = 0; t < toks.Length; t++)
-        {
-            var tok = toks[t];
-            if (tok.Length < 4 || char.IsDigit(tok[0]) || _vocab.ContainsKey(tok)) continue;
-            int limit = tok.Length >= 8 ? 2 : 1, bestD = limit + 1, bestC = 0;
-            string? best = null; bool known = false;
-            foreach (var (w, c) in _vocab)
-            {
-                if (w.Contains(tok, StringComparison.Ordinal)) { known = true; break; }
-                if (Math.Abs(w.Length - tok.Length) > limit) continue;
-                int d = Distance(tok, w);
-                if (d < bestD || (d == bestD && c > bestC)) { bestD = d; bestC = c; best = w; }
-            }
-            if (known || best is null || bestD > limit) continue;
-            toks[t] = best; changed = true;
-        }
-        return changed ? string.Join(' ', toks) : null;
-    }
-
-    /// Damerau-Levenshtein: insertion, deletion, substitution, transposition
-    static int Distance(ReadOnlySpan<char> a, ReadOnlySpan<char> b)
-    {
-        Span<int> pp = stackalloc int[b.Length + 1], p = stackalloc int[b.Length + 1], c = stackalloc int[b.Length + 1];
-        for (int j = 0; j <= b.Length; j++) p[j] = j;
-        for (int i = 1; i <= a.Length; i++)
-        {
-            c[0] = i;
-            for (int j = 1; j <= b.Length; j++)
-            {
-                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
-                c[j] = Math.Min(Math.Min(c[j - 1] + 1, p[j] + 1), p[j - 1] + cost);
-                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) c[j] = Math.Min(c[j], pp[j - 2] + 1);
-            }
-            var tmp = pp; pp = p; p = c; c = tmp;
-        }
-        return p[b.Length];
-    }
-
-    public string PathOf(int i)
-    {
-        var parts = new Stack<string>();
-        for (; i >= 0; i = Parent[i]) parts.Push(Names[i]);
-        return string.Join('\\', parts);
-    }
-}
+SearchResult result = index.SearchWithCorrection("rossi contrato", max: 50);
+// result.Hits: elementi e punteggi, dal migliore
+// result.CorrectedQuery: "rossi contratto" se è servita la correzione, altrimenti null
 ```
 
-Uso, con la correzione solo in assenza di risultati:
-```csharp
-var hits = index.Search(text, 50, usage, ct);
-string? corrected = null;
-if (hits.Count == 0 && (corrected = index.Correct(text)) is not null)
-    hits = index.Search(corrected, 50, usage, ct);
-```
+Nell'applicazione non si usa `NameIndex` direttamente ma `Catalog`, che lo costruisce da più archivi, e `ResultBuilder`, che trasforma i risultati in righe con il percorso reale.
 
 ---
 
@@ -606,4 +543,4 @@ Progetti/Rossi/Contratti/
 | `derosssi contratti` | Clienti\Derossi\Contratti |
 | `xyz` | nessun risultato |
 
-Il codice dell'Appendice A li supera tutti e 17.
+Sono i test `B01`-`B17` di `tests/FolderLeap.Core.Tests/AcceptanceTests.cs`: passano tutti e 17. Per i tre casi con errore di battitura il test controlla anche la ricerca corretta mostrata ("rossi fatture", "rossi contratti", "derossi contratti").
