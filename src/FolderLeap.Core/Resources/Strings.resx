@@ -253,4 +253,10 @@
   <data name="Search.CopiedMany" xml:space="preserve">
     <value>{0} items copied</value>
   </data>
+  <data name="Dialog.NoAnswer.Folder" xml:space="preserve">
+    <value>The file window did not answer. Its name box now holds the folder path instead of the file name: look at the window, and retype the name before saving.</value>
+  </data>
+  <data name="Dialog.NoAnswer.File" xml:space="preserve">
+    <value>The Open window did not answer. The file path is in its name box: look at the window, and press Open if it is still waiting.</value>
+  </data>
 </root>

@@ -96,14 +96,28 @@ internal sealed class Win32DialogChannel(IntPtr dialog, IntPtr nameBox, IntPtr c
     public string? ReadAddress() => addressBar == IntPtr.Zero ? null : ReadText(addressBar);
 
     /// <summary>
-    /// Tells the dialog that its own confirm button was pressed. Posted, not sent: the dialog may answer
-    /// with a message box, and FolderLeap must not wait inside that.
+    /// Tells the dialog that its own confirm button was pressed, and waits for the dialog to finish handling it.
+    /// It is SENT, not posted, on purpose: only when the call comes back is it known that the dialog has
+    /// done what it does with the name box, and only then may the proposed file name be put back.
+    /// A posted confirm would be handled at some later moment, possibly after the name is back in the box,
+    /// and a Save dialog would then save.
     /// </summary>
-    public bool Confirm()
+    public ConfirmResult Confirm(int timeoutMilliseconds)
     {
-        if (confirmButton == IntPtr.Zero || !NativeMethods.IsWindowEnabled(confirmButton)) return false;
+        if (confirmButton == IntPtr.Zero || !NativeMethods.IsWindow(dialog) || !NativeMethods.IsWindowEnabled(confirmButton))
+            return ConfirmResult.NotDelivered;
+
         // WM_COMMAND: low word of wParam = control identifier, high word = BN_CLICKED (0), lParam = the button.
-        return NativeMethods.PostMessage(dialog, NativeMethods.WM_COMMAND, new IntPtr(NativeMethods.IDOK), confirmButton);
+        IntPtr sent = NativeMethods.SendMessageTimeout(dialog, NativeMethods.WM_COMMAND, new IntPtr(NativeMethods.IDOK), confirmButton,
+            NativeMethods.SMTO_ABORTIFHUNG, (uint)Math.Max(1, timeoutMilliseconds), out _);
+        int error = Marshal.GetLastWin32Error();
+        if (sent != IntPtr.Zero) return ConfirmResult.Processed;
+
+        // Zero means "failed" or "no answer in time". Only two failures prove that the dialog never got the
+        // message; anything else, a timeout included, leaves it possibly still on its way.
+        return error is NativeMethods.ERROR_ACCESS_DENIED or NativeMethods.ERROR_INVALID_WINDOW_HANDLE
+            ? ConfirmResult.NotDelivered
+            : ConfirmResult.Unknown;
     }
 
     public void Wait(int milliseconds) => Thread.Sleep(milliseconds);

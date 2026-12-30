@@ -60,65 +60,32 @@ public static class DialogTests
 
     static DialogSnapshot OrdinaryDialogWithTextBox() => new("#32770", [C("Static"), C("Edit#1152"), C("Edit#100"), C("Button#1")]);
 
-    /// <summary>A dialog that behaves like the real ones, as far as the procedure can tell.</summary>
+    /// <summary>
+    /// A dialog with a message queue, on a clock that only moves when the procedure waits.
+    /// Its thread can be busy for a while: then it answers nothing, and a confirm stays in the queue and is
+    /// handled when the thread is free again, with whatever the name box holds at that moment.
+    /// That late confirm is what the procedure must never let meet a real file name.
+    /// </summary>
     sealed class FakeDialog : IDialogChannel
     {
+        // What kind of dialog, and what it shows.
+        public bool IsSave = true;
         public string Name = "";
-        public string Address = @"Address: C:\Start";
-        public bool HasAddress = true, Reachable = true, WritesAccepted = true, ConfirmWorks = true;
-        public bool IsSave, ClosesOnConfirm, ShowsMessageOnConfirm, KeepsTypedText, NeverNavigates, FightsRestoreOnce, FightsRestoreAlways;
+        public string CurrentFolder = @"C:\Start";
+        public bool HasAddress = true, FriendlyAddress;
+
+        // How it behaves.
+        public bool Reachable = true, WritesAccepted = true, ConfirmDelivered = true;
+        public bool KeepsTypedText, RestoresOwnName, FightsRestoreOnce, FightsRestoreAlways;
+        public bool ClosesOnConfirm, MessageDuringConfirm, MessageAfterConfirm, IgnoresConfirm;
+        public long BusyFrom = long.MaxValue, BusyUntil = long.MaxValue;
+
+        // What happened.
+        public long Now;
         public readonly List<string> Written = [];
         public readonly List<string> ConfirmedWith = [];
-        public int WaitedMilliseconds;
+        bool _exists = true, _enabled = true, _confirmQueued, _fought;
         string _nameBeforeTyping = "";
-        bool _fought;
-
-        public bool Exists { get; set; } = true;
-
-        public bool Enabled { get; set; } = true;
-
-        public string? ReadName() => Reachable && Exists ? Name : null;
-
-        public bool WriteName(string text)
-        {
-            if (!Reachable || !Exists || !WritesAccepted) return false;
-            Written.Add(text);
-            if (FightsRestoreAlways && ConfirmedWith.Count > 0) return true;      // pretends, but keeps its own text
-            Name = text;
-            return true;
-        }
-
-        public string? ReadAddress() => HasAddress && Reachable && Exists ? Address : null;
-
-        public bool Confirm()
-        {
-            if (!Reachable || !Exists || !ConfirmWorks) return false;
-            ConfirmedWith.Add(Name);
-            if (ShowsMessageOnConfirm) { Enabled = false; return true; }
-            if (ClosesOnConfirm) { Exists = false; return true; }
-            if (NeverNavigates) return true;
-            if (Name.EndsWith('\\'))
-            {
-                Address = "Address: " + Name.TrimEnd('\\');
-                // Real dialogs differ here: some clear the box, some put the old name back, some leave the path.
-                if (!KeepsTypedText) Name = IsSave ? "" : "";
-            }
-            else if (!IsSave)
-            {
-                Exists = false;         // an Open dialog given a file returns it
-            }
-            return true;
-        }
-
-        public void Wait(int milliseconds)
-        {
-            WaitedMilliseconds += milliseconds;
-            if (FightsRestoreOnce && !_fought && ConfirmedWith.Count > 0 && Written.Count >= 2)
-            {
-                _fought = true;
-                Name = "";              // the dialog rewrites the box a moment after the folder has loaded
-            }
-        }
 
         public FakeDialog WithName(string name)
         {
@@ -127,19 +94,120 @@ public static class DialogTests
             return this;
         }
 
-        public string OriginalName => _nameBeforeTyping;
+        public FakeDialog BusyBetween(long from, long until)
+        {
+            BusyFrom = from;
+            BusyUntil = until;
+            return this;
+        }
+
+        /// <summary>Time passes without the procedure: queued work gets done.</summary>
+        public void Advance(long milliseconds)
+        {
+            Now += milliseconds;
+            Pump();
+        }
+
+        bool Busy => Now >= BusyFrom && Now < BusyUntil;
+
+        void Pump()
+        {
+            if (_confirmQueued && !Busy && _exists)
+            {
+                _confirmQueued = false;
+                Handle();
+            }
+        }
+
+        /// <summary>A sent message: answered at once by a free thread, not at all by a busy one.</summary>
+        bool Served(int costWhenBusy)
+        {
+            Pump();
+            if (!Reachable || !_exists) return false;
+            if (!Busy) return true;
+            Advance(costWhenBusy);
+            return false;
+        }
+
+        public bool Exists { get { Pump(); return _exists; } }
+
+        public bool Enabled { get { Pump(); return _enabled; } }
+
+        public string? ReadName() => Served(700) ? Name : null;
+
+        public string? ReadAddress() =>
+            !HasAddress || !Served(700) ? null : "Address: " + (FriendlyAddress ? "Documents" : CurrentFolder);
+
+        public bool WriteName(string text)
+        {
+            if (!Served(1500) || !WritesAccepted) return false;
+            Written.Add(text);
+            if (FightsRestoreAlways && ConfirmedWith.Count > 0) return true;      // pretends, but keeps its own text
+            Name = text;
+            return true;
+        }
+
+        public ConfirmResult Confirm(int timeoutMilliseconds)
+        {
+            Pump();
+            if (!Reachable || !_exists || !ConfirmDelivered) return ConfirmResult.NotDelivered;
+            if (Busy)
+            {
+                _confirmQueued = true;
+                if (BusyUntil - Now > timeoutMilliseconds) { Advance(timeoutMilliseconds); return ConfirmResult.Unknown; }
+                Advance(BusyUntil - Now);       // the thread becomes free in time and handles the confirm
+                return ConfirmResult.Processed;
+            }
+            if (MessageDuringConfirm)
+            {
+                // The dialog shows its own message box from inside the confirm: the caller gets no answer.
+                ConfirmedWith.Add(Name);
+                _enabled = false;
+                Advance(timeoutMilliseconds);
+                return ConfirmResult.Unknown;
+            }
+            Handle();
+            return ConfirmResult.Processed;
+        }
+
+        /// <summary>The dialog acts on its confirm button, using the name box as it is right now.</summary>
+        void Handle()
+        {
+            ConfirmedWith.Add(Name);
+            if (IgnoresConfirm) return;
+            if (ClosesOnConfirm) { _exists = false; return; }
+            if (MessageAfterConfirm) { _enabled = false; return; }
+            if (Name.EndsWith('\\'))
+            {
+                CurrentFolder = Name.Length > 3 ? Name.TrimEnd('\\') : Name;
+                // Real dialogs differ here: some clear the box, some put their old name back, some leave the path.
+                if (RestoresOwnName) Name = _nameBeforeTyping;
+                else if (!KeepsTypedText) Name = "";
+                return;
+            }
+            // Anything else is taken as a file name: a Save dialog saves, an Open dialog opens. Both close.
+            _exists = false;
+        }
+
+        public void Wait(int milliseconds)
+        {
+            Advance(milliseconds);
+            if (FightsRestoreOnce && !_fought && ConfirmedWith.Count > 0 && Written.Count >= 2 && !Busy)
+            {
+                _fought = true;
+                Name = "";              // the dialog rewrites the box a moment after the folder has loaded
+            }
+        }
+
+        /// <summary>True if the dialog ever acted on its confirm button with something that is not a folder path.</summary>
+        public bool ConfirmedAFileName => ConfirmedWith.Any(text => !text.EndsWith('\\'));
     }
 
-    /// <summary>A dialog whose address bar always shows a name instead of the path.</summary>
-    sealed class NamedPlace(FakeDialog inner) : IDialogChannel
+    static void AssertNoFileNameConfirmed(FakeDialog dialog, string context)
     {
-        public bool Exists => inner.Exists;
-        public bool Enabled => inner.Enabled;
-        public string? ReadName() => inner.ReadName();
-        public bool WriteName(string text) => inner.WriteName(text);
-        public string? ReadAddress() => "Address: Documents";
-        public bool Confirm() => inner.Confirm();
-        public void Wait(int milliseconds) => inner.Wait(milliseconds);
+        dialog.Advance(10 * 60 * 1000);         // let anything still queued happen
+        Check.True(!dialog.ConfirmedAFileName,
+            $"{context}: the dialog confirmed with [{string.Join("] [", dialog.ConfirmedWith)}]: a file name reached a confirm");
     }
 
     static DialogPlan Navigate(string folder) => DialogPlanner.Plan(DialogKind.Save, true, folder);
@@ -303,54 +371,123 @@ public static class DialogTests
 
         runner.Test("Save dialog: the folder changes and the proposed name is back", () =>
         {
-            var dialog = new FakeDialog { IsSave = true }.WithName("Fattura 2024.pdf");
+            var dialog = new FakeDialog().WithName("Fattura 2024.pdf");
             var result = DialogOperator.Run(dialog, Navigate(@"C:\Archivio\Rossi"));
             Check.Equal(DialogOutcome.Navigated, result.Outcome);
             Check.True(result.Succeeded, "success");
             Check.Equal("Fattura 2024.pdf", dialog.Name, "name as before");
             Check.Sequence([@"C:\Archivio\Rossi\"], dialog.ConfirmedWith, "confirmed once, with the folder and its backslash");
-            Check.Equal(@"Address: C:\Archivio\Rossi", dialog.Address);
+            Check.Equal(@"C:\Archivio\Rossi", dialog.CurrentFolder);
+            AssertNoFileNameConfirmed(dialog, "plain navigation");
+        });
+
+        runner.Test("already in the wanted folder: nothing is written and nothing is confirmed", () =>
+        {
+            foreach (string shown in new[] { @"C:\Archivio\Rossi", @"c:\archivio\ROSSI" })
+            {
+                var dialog = new FakeDialog { CurrentFolder = shown }.WithName("Fattura 2024.pdf");
+                var result = DialogOperator.Run(dialog, Navigate(@"C:\Archivio\Rossi"));
+                Check.Equal(DialogOutcome.Navigated, result.Outcome);
+                Check.Equal(0, dialog.Written.Count, "nothing written");
+                Check.Equal(0, dialog.ConfirmedWith.Count, "nothing confirmed");
+                Check.Equal("Fattura 2024.pdf", dialog.Name);
+                Check.Equal(0L, dialog.Now, "and no waiting");
+            }
+        });
+
+        runner.Test("already in the wanted folder, but the address bar shows only a name", () =>
+        {
+            // The bar says "Documents", so FolderLeap cannot know it is already there. It navigates, which is
+            // harmless, and the name comes back only after the dialog has handled the confirm.
+            var dialog = new FakeDialog { CurrentFolder = @"C:\Users\x\Documents", FriendlyAddress = true }.WithName("Proposto.docx");
+            var result = DialogOperator.Run(dialog, Navigate(@"C:\Users\x\Documents"));
+            Check.Equal(DialogOutcome.NavigatedUnverified, result.Outcome);
+            Check.Equal("Proposto.docx", dialog.Name);
+            Check.Sequence([@"C:\Users\x\Documents\"], dialog.ConfirmedWith);
+            AssertNoFileNameConfirmed(dialog, "friendly address, same folder");
+        });
+
+        runner.Test("a slow dialog that answers within the time limit: the name is restored after, not before", () =>
+        {
+            // Busy only from the confirm on: handled 8 seconds later, inside the limit.
+            var slow = new SlowAtConfirm(new FakeDialog().WithName("Proposto.docx"), busyFor: 8000);
+            var result = DialogOperator.Run(slow, Navigate(@"C:\Archivio"));
+            Check.Equal(DialogOutcome.Navigated, result.Outcome);
+            Check.Equal("Proposto.docx", slow.Dialog.Name);
+            Check.True(slow.Dialog.Now >= 8000, "the procedure waited for the dialog");
+            AssertNoFileNameConfirmed(slow.Dialog, "slow confirm inside the limit");
+        });
+
+        runner.Test("a dialog that answers after the time limit: the name box is NOT restored", () =>
+        {
+            var slow = new SlowAtConfirm(new FakeDialog().WithName("Proposto.docx"), busyFor: 60000);
+            var result = DialogOperator.Run(slow, Navigate(@"C:\Archivio"));
+            Check.Equal(DialogOutcome.NoAnswer, result.Outcome);
+            Check.True(!result.Succeeded, "not a success");
+            Check.Equal(@"C:\Archivio\", slow.Dialog.Name, "the folder path is left in the box: a late confirm can only navigate");
+            Check.Sequence([@"C:\Archivio\"], slow.Dialog.Written, "nothing was written after the confirm");
+
+            slow.Dialog.Advance(120000);        // the confirm is finally handled
+            Check.Sequence([@"C:\Archivio\"], slow.Dialog.ConfirmedWith, "it navigated, and did not save");
+            Check.True(slow.Dialog.Exists, "the dialog is still open");
+            Check.Equal(@"C:\Archivio", slow.Dialog.CurrentFolder);
+        });
+
+        runner.Test("a dialog that never answers: the name box is NOT restored", () =>
+        {
+            var slow = new SlowAtConfirm(new FakeDialog().WithName("Proposto.docx"), busyFor: long.MaxValue / 4);
+            Check.Equal(DialogOutcome.NoAnswer, DialogOperator.Run(slow, Navigate(@"C:\Archivio")).Outcome);
+            Check.Equal(@"C:\Archivio\", slow.Dialog.Name);
+            Check.Equal(1, slow.Dialog.Written.Count, "one write only");
+            AssertNoFileNameConfirmed(slow.Dialog, "never answers");
+        });
+
+        runner.Test("the dialog's own message during the confirm: nothing more is written", () =>
+        {
+            var dialog = new FakeDialog { MessageDuringConfirm = true }.WithName("Proposto.docx");
+            Check.Equal(DialogOutcome.NoAnswer, DialogOperator.Run(dialog, Navigate(@"C:\non esiste")).Outcome);
+            Check.Sequence([@"C:\non esiste\"], dialog.Written, "the name is not put back while the confirm may still be running");
+            AssertNoFileNameConfirmed(dialog, "message during confirm");
+
+            var after = new FakeDialog { MessageAfterConfirm = true }.WithName("Proposto.docx");
+            Check.Equal(DialogOutcome.DialogShowsMessage, DialogOperator.Run(after, Navigate(@"C:\non esiste")).Outcome);
+            Check.Equal("Proposto.docx", after.Name, "the confirm was handled: the name is put back under the message");
+            AssertNoFileNameConfirmed(after, "message after confirm");
         });
 
         runner.Test("the name is preserved whatever the dialog does with the box", () =>
         {
             foreach (string name in new[] { "", "Proposto.docx", "nome modificato dall'utente", "  spazi  ", @"C:\percorso\digitato.txt" })
-                foreach (bool keepsTypedText in new[] { false, true })
+                foreach (int mode in new[] { 0, 1, 2 })
                     foreach (bool fights in new[] { false, true })
-                    {
-                        var dialog = new FakeDialog { IsSave = true, KeepsTypedText = keepsTypedText, FightsRestoreOnce = fights }.WithName(name);
-                        var result = DialogOperator.Run(dialog, Navigate(@"D:\Dati\Progetti"));
-                        Check.True(result.Succeeded, $"[{name}] keeps={keepsTypedText} fights={fights}: {result.Outcome}");
-                        Check.Equal(name, dialog.Name, $"[{name}] keeps={keepsTypedText} fights={fights}: name");
-                        Check.Equal(1, dialog.ConfirmedWith.Count, "one confirmation only");
-                    }
+                        foreach (bool hasAddress in new[] { true, false })
+                        {
+                            var dialog = new FakeDialog
+                            {
+                                KeepsTypedText = mode == 1, RestoresOwnName = mode == 2, FightsRestoreOnce = fights, HasAddress = hasAddress,
+                            }.WithName(name);
+                            string context = $"[{name}] mode={mode} fights={fights} address={hasAddress}";
+                            var result = DialogOperator.Run(dialog, Navigate(@"D:\Dati\Progetti"));
+                            Check.True(result.Succeeded, $"{context}: {result.Outcome}");
+                            Check.Equal(hasAddress ? DialogOutcome.Navigated : DialogOutcome.NavigatedUnverified, result.Outcome, context);
+                            Check.Equal(name, dialog.Name, $"{context}: name");
+                            Check.Sequence([@"D:\Dati\Progetti\"], dialog.ConfirmedWith, $"{context}: one confirmation, with the folder");
+                            AssertNoFileNameConfirmed(dialog, context);
+                        }
         });
 
         runner.Test("if the name cannot be put back, the caller is told", () =>
         {
-            var dialog = new FakeDialog { IsSave = true, FightsRestoreAlways = true }.WithName("Proposto.docx");
+            var dialog = new FakeDialog { FightsRestoreAlways = true }.WithName("Proposto.docx");
             var result = DialogOperator.Run(dialog, Navigate(@"C:\Archivio"));
             Check.Equal(DialogOutcome.NameNotRestored, result.Outcome);
             Check.True(!result.Succeeded, "not reported as a success");
-        });
-
-        runner.Test("without an address bar the navigation is reported as unverified", () =>
-        {
-            var dialog = new FakeDialog { IsSave = true, HasAddress = false }.WithName("a.txt");
-            Check.Equal(DialogOutcome.NavigatedUnverified, DialogOperator.Run(dialog, Navigate(@"C:\Archivio")).Outcome);
-            Check.Equal("a.txt", dialog.Name);
-
-            // The address bar shows a name ("Documents") instead of a path: it cannot confirm, but it is not a failure.
-            var named = new FakeDialog { IsSave = true, Address = "Address: Documents" }.WithName("a.txt");
-            named.KeepsTypedText = false;
-            var result = DialogOperator.Run(new NamedPlace(named), Navigate(@"C:\Users\x\Documents"));
-            Check.Equal(DialogOutcome.NavigatedUnverified, result.Outcome);
-            Check.Equal("a.txt", named.Name);
+            AssertNoFileNameConfirmed(dialog, "name not restored");
         });
 
         runner.Test("Open dialog: a file is chosen and the dialog closes", () =>
         {
-            var dialog = new FakeDialog().WithName("");
+            var dialog = new FakeDialog { IsSave = false }.WithName("");
             var plan = DialogPlanner.Plan(DialogKind.Open, false, @"C:\Archivio\Rossi\Contratto.pdf");
             Check.Equal(DialogOutcome.FileChosen, DialogOperator.Run(dialog, plan).Outcome);
             Check.Sequence([@"C:\Archivio\Rossi\Contratto.pdf"], dialog.ConfirmedWith);
@@ -359,63 +496,126 @@ public static class DialogTests
 
         runner.Test("Open dialog: a folder only navigates, and the box is left as found", () =>
         {
-            var dialog = new FakeDialog().WithName("");
+            var dialog = new FakeDialog { IsSave = false }.WithName("");
             var plan = DialogPlanner.Plan(DialogKind.Open, true, @"C:\Archivio\Rossi");
             Check.Equal(DialogOutcome.Navigated, DialogOperator.Run(dialog, plan).Outcome);
             Check.True(dialog.Exists, "still open");
             Check.Equal("", dialog.Name);
         });
 
+        runner.Test("Open dialog that does not answer: the file path is left for the user, nothing else is written", () =>
+        {
+            var slow = new SlowAtConfirm(new FakeDialog { IsSave = false }.WithName(""), busyFor: 60000);
+            var plan = DialogPlanner.Plan(DialogKind.Open, false, @"C:\Archivio\b.pdf");
+            Check.Equal(DialogOutcome.NoAnswer, DialogOperator.Run(slow, plan).Outcome);
+            Check.Sequence([@"C:\Archivio\b.pdf"], slow.Dialog.Written);
+            slow.Dialog.Advance(120000);
+            Check.Sequence([@"C:\Archivio\b.pdf"], slow.Dialog.ConfirmedWith, "the late confirm opens the file the user asked for");
+        });
+
         runner.Test("a dialog that is gone, busy or out of reach is not touched", () =>
         {
-            var closed = new FakeDialog { Exists = false };
+            var closed = new FakeDialog { ClosesOnConfirm = true };
+            closed.Confirm(1);                                  // closes it
+            Check.True(!closed.Exists, "test setup: closed");
+            closed.ConfirmedWith.Clear();
             Check.Equal(DialogOutcome.CannotReach, DialogOperator.Run(closed, Navigate(@"C:\a")).Outcome, "closed meanwhile");
             var elevated = new FakeDialog { Reachable = false }.WithName("x");
-            Check.Equal(DialogOutcome.CannotReach, DialogOperator.Run(elevated, Navigate(@"C:\a")).Outcome, "administrator or hung");
-            var busy = new FakeDialog { Enabled = false }.WithName("x");
-            Check.Equal(DialogOutcome.CannotReach, DialogOperator.Run(busy, Navigate(@"C:\a")).Outcome, "showing a message already");
-            foreach (var dialog in new[] { closed, elevated, busy })
+            Check.Equal(DialogOutcome.CannotReach, DialogOperator.Run(elevated, Navigate(@"C:\a")).Outcome, "administrator");
+            var hung = new FakeDialog().WithName("x").BusyBetween(0, long.MaxValue / 4);
+            Check.Equal(DialogOutcome.CannotReach, DialogOperator.Run(hung, Navigate(@"C:\a")).Outcome, "not answering");
+            var showing = new FakeDialog { MessageAfterConfirm = true }.WithName("x");
+            showing.Confirm(1);                                 // now it shows a message box
+            showing.ConfirmedWith.Clear();
+            Check.Equal(DialogOutcome.CannotReach, DialogOperator.Run(showing, Navigate(@"C:\a")).Outcome, "showing a message already");
+            foreach (var dialog in new[] { closed, elevated, hung, showing })
             {
                 Check.Equal(0, dialog.Written.Count, "nothing written");
                 Check.Equal(0, dialog.ConfirmedWith.Count, "nothing confirmed");
             }
         });
 
-        runner.Test("a failure half way puts the name back", () =>
+        runner.Test("a failure before the confirm puts the name back", () =>
         {
             var readOnly = new FakeDialog { WritesAccepted = false }.WithName("Proposto.docx");
             Check.Equal(DialogOutcome.NotAccepted, DialogOperator.Run(readOnly, Navigate(@"C:\a")).Outcome, "write refused");
             Check.Equal("Proposto.docx", readOnly.Name);
 
-            var noButton = new FakeDialog { ConfirmWorks = false }.WithName("Proposto.docx");
-            Check.Equal(DialogOutcome.NotAccepted, DialogOperator.Run(noButton, Navigate(@"C:\a")).Outcome, "confirm failed");
+            var noButton = new FakeDialog { ConfirmDelivered = false }.WithName("Proposto.docx");
+            Check.Equal(DialogOutcome.NotAccepted, DialogOperator.Run(noButton, Navigate(@"C:\a")).Outcome, "confirm certainly not delivered");
             Check.Equal("Proposto.docx", noButton.Name, "the typed path is not left in the box");
+            Check.Equal(0, noButton.ConfirmedWith.Count);
 
-            var stuck = new FakeDialog { NeverNavigates = true }.WithName("Proposto.docx");
-            Check.Equal(DialogOutcome.NotAccepted, DialogOperator.Run(stuck, Navigate(@"C:\a")).Outcome, "nothing happened");
-            Check.Equal("Proposto.docx", stuck.Name);
-            Check.True(stuck.WaitedMilliseconds >= DialogOperator.NavigationTimeoutMilliseconds, "waited the full time before giving up");
-
-            var notTaken = new FakeDialog { NeverNavigates = true }.WithName("");
+            var notTaken = new FakeDialog { IsSave = false, IgnoresConfirm = true }.WithName("");
             var choose = DialogPlanner.Plan(DialogKind.Open, false, @"C:\a\b.pdf");
             Check.Equal(DialogOutcome.NotAccepted, DialogOperator.Run(notTaken, choose).Outcome, "file not taken");
             Check.Equal("", notTaken.Name, "the file path is not left in the box");
         });
 
-        runner.Test("the dialog's own message, and an unexpected close, are reported as such", () =>
+        runner.Test("an unexpected close is reported as such", () =>
         {
-            var message = new FakeDialog { IsSave = true, ShowsMessageOnConfirm = true }.WithName("Proposto.docx");
-            Check.Equal(DialogOutcome.DialogShowsMessage, DialogOperator.Run(message, Navigate(@"C:\non esiste")).Outcome);
-            Check.Equal("Proposto.docx", message.Name, "the name is put back under the message");
-
-            var closes = new FakeDialog { IsSave = true, ClosesOnConfirm = true }.WithName("Proposto.docx");
+            var closes = new FakeDialog { ClosesOnConfirm = true }.WithName("Proposto.docx");
             var result = DialogOperator.Run(closes, Navigate(@"C:\a"));
             Check.Equal(DialogOutcome.ClosedUnexpectedly, result.Outcome);
             Check.True(!result.Succeeded, "never a success");
+            Check.Sequence([@"C:\a\"], closes.ConfirmedWith, "and even then only a folder was confirmed");
 
-            var openMessage = new FakeDialog { ShowsMessageOnConfirm = true }.WithName("");
+            var openMessage = new FakeDialog { IsSave = false, MessageAfterConfirm = true }.WithName("");
             Check.Equal(DialogOutcome.DialogShowsMessage,
                 DialogOperator.Run(openMessage, DialogPlanner.Plan(DialogKind.Open, false, @"C:\a\b.pdf")).Outcome);
+        });
+
+        runner.Test("5000 random dialogs: a Save or uncertain dialog never confirms with a file name", () =>
+        {
+            var random = new Random(20261231);
+            string[] names = ["", "Proposto.docx", "nome utente.txt", @"C:\vecchio\percorso.txt", "senza estensione"];
+            string[] folders = [@"C:\Archivio", @"C:\Archivio\Rossi\Contratti", @"\\nas\share\x", @"C:\", @"D:\Dati (2024)"];
+            var outcomes = new Dictionary<DialogOutcome, int>();
+            for (int i = 0; i < 5000; i++)
+            {
+                string name = names[random.Next(names.Length)];
+                string folder = folders[random.Next(folders.Length)];
+                var dialog = new FakeDialog
+                {
+                    CurrentFolder = random.Next(5) == 0 ? folder : @"C:\Start",
+                    HasAddress = random.Next(4) > 0,
+                    FriendlyAddress = random.Next(5) == 0,
+                    Reachable = random.Next(25) > 0,
+                    WritesAccepted = random.Next(20) > 0,
+                    ConfirmDelivered = random.Next(20) > 0,
+                    KeepsTypedText = random.Next(3) == 0,
+                    RestoresOwnName = random.Next(3) == 0,
+                    FightsRestoreOnce = random.Next(4) == 0,
+                    FightsRestoreAlways = random.Next(25) == 0,
+                    ClosesOnConfirm = random.Next(30) == 0,
+                    MessageDuringConfirm = random.Next(12) == 0,
+                    MessageAfterConfirm = random.Next(12) == 0,
+                    IgnoresConfirm = random.Next(20) == 0,
+                }.WithName(name);
+                if (random.Next(2) == 0)
+                {
+                    long from = random.Next(0, 4000);
+                    dialog.BusyBetween(from, from + (random.Next(3) == 0 ? long.MaxValue / 4 : random.Next(1, 60000)));
+                }
+                IDialogChannel channel = random.Next(3) == 0 ? new SlowAtConfirm(dialog, random.Next(1, 60000)) : dialog;
+                var kind = random.Next(2) == 0 ? DialogKind.Save : DialogKind.UncertainFileDialog;
+                bool isDirectory = random.Next(2) == 0;
+                var plan = DialogPlanner.Plan(kind, isDirectory, isDirectory ? folder : folder.TrimEnd('\\') + @"\esistente.pdf");
+                string context = $"run {i}: name [{name}], folder [{folder}], plan [{plan.Text}]";
+
+                var result = DialogOperator.Run(channel, plan);
+                outcomes[result.Outcome] = outcomes.GetValueOrDefault(result.Outcome) + 1;
+
+                string nameAtReturn = dialog.Name;
+                AssertNoFileNameConfirmed(dialog, context + $", outcome {result.Outcome}");
+                Check.True(dialog.Written.All(text => text == plan.Text || text == name), $"{context}: only the folder or the original name is ever written");
+                if (result.Succeeded) Check.Equal(name, nameAtReturn, $"{context}: success means the name is as before");
+                if (result.Outcome == DialogOutcome.NoAnswer)
+                    Check.Equal(plan.Text, dialog.Written[^1], $"{context}: after 'no answer' the last thing written is the folder");
+            }
+            Check.True(outcomes.GetValueOrDefault(DialogOutcome.Navigated) > 300, $"enough plain successes: {Summary(outcomes)}");
+            Check.True(outcomes.GetValueOrDefault(DialogOutcome.NoAnswer) > 300, $"enough unanswered confirms: {Summary(outcomes)}");
+            Check.True(outcomes.Count >= 6, $"a variety of outcomes: {Summary(outcomes)}");
         });
 
         runner.Test("plans that are not for a dialog are refused", () =>
@@ -425,5 +625,26 @@ public static class DialogTests
             Check.Throws<ArgumentException>(() => DialogOperator.Run(dialog, DialogPlanner.Plan(DialogKind.FolderPicker, true, @"C:\a")), "copy path");
             Check.Equal(0, dialog.Written.Count);
         });
+    }
+
+    static string Summary(Dictionary<DialogOutcome, int> outcomes) =>
+        string.Join(", ", outcomes.OrderBy(p => p.Key).Select(p => $"{p.Key} {p.Value}"));
+
+    /// <summary>A dialog whose thread becomes busy at the very moment the confirm is issued, for a given time.</summary>
+    sealed class SlowAtConfirm(FakeDialog dialog, long busyFor) : IDialogChannel
+    {
+        public FakeDialog Dialog => dialog;
+        public bool Exists => dialog.Exists;
+        public bool Enabled => dialog.Enabled;
+        public string? ReadName() => dialog.ReadName();
+        public bool WriteName(string text) => dialog.WriteName(text);
+        public string? ReadAddress() => dialog.ReadAddress();
+        public void Wait(int milliseconds) => dialog.Wait(milliseconds);
+
+        public ConfirmResult Confirm(int timeoutMilliseconds)
+        {
+            dialog.BusyBetween(dialog.Now, dialog.Now + busyFor);
+            return dialog.Confirm(timeoutMilliseconds);
+        }
     }
 }

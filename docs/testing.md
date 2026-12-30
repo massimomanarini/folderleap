@@ -52,7 +52,7 @@ dotnet run -c Release --project tests/FolderLeap.Core.Tests
 **Atteso:** una riga `PASS` per ogni test e in fondo qualcosa come
 
 ```
-149 passed, 0 failed, 1 skipped, 6.5 s
+156 passed, 0 failed, 1 skipped, 6.5 s
 ```
 
 - Conta `0 failed`. Con un test fallito compare `FAIL`, il motivo, e in fondo l'elenco `FAILED: ...`.
@@ -256,6 +256,8 @@ dotnet run -c Release --project tools/FolderLeap.DialogCheck -- --watch
 | 43 | Scrivere due righe nel Blocco note → Salva con nome. Nella casella compare un nome proposto: annotarlo. Scorciatoia, `rossi fatture`, Invio | La riga in basso diceva "il nome del file non cambia". La finestra Salva mostra `Clienti\Rossi\Fatture`. **Il nome proposto è identico a prima. Nessun file è stato salvato** |
 | 44 | Nella stessa finestra Salva cambiare il nome in `prova mia.txt`. Scorciatoia, `rossi contratti`, Invio | La cartella cambia; **nella casella c'è ancora `prova mia.txt`** |
 | 45 | Stessa finestra Salva: scorciatoia, `rossi credito`, Invio su un **file** esistente | La finestra va nella cartella di quel file. **Il nome nella casella non diventa quello del file esistente**; nessuna richiesta di sovrascrittura |
+| 45b | Salva con nome, andare a mano in `Clienti\Rossi\Contratti` e scrivere come nome quello di un file che lì **esiste già**. Scorciatoia, `rossi contratti`, Invio sulla stessa cartella in cui si è già | Non succede nulla nella finestra: resta aperta, il nome è identico, **nessuna domanda di sovrascrittura, nessun salvataggio** |
+| 45c | Stessa finestra, stesso nome esistente, ma partendo da un'altra cartella: Invio su `Clienti\Rossi\Contratti` | La cartella cambia, il nome è identico, **nessuna domanda di sovrascrittura, nessun salvataggio**. Aspettare cinque secondi e ricontrollare |
 | 46 | Annullare la finestra Salva e controllare le cartelle di prova in Esplora risorse | Nessun file nuovo, nessun file modificato |
 | 47 | In una finestra Apri o Salva: scorciatoia, una voce qualsiasi, **Ctrl+Invio** | Si apre Esplora risorse; la finestra dei file resta com'era |
 | 48 | Aprire la finestra Apri, premere la scorciatoia, poi chiudere la finestra Apri con il mouse lasciando aperta la ricerca; Invio su una cartella | Avviso vicino all'orologio: finestra non raggiungibile, percorso copiato. Nessun errore |

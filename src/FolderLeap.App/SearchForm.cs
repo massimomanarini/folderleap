@@ -530,12 +530,12 @@ internal sealed class SearchForm : Form
                 result = new DialogRunResult(DialogOutcome.CannotReach);
             }
             _log.Write($"dialog {target.Kind}, {plan.Action}: {result.Outcome}");
-            Action report = () => ReportDialogResult(result, fallbackPath, cloudShortcut);
+            Action report = () => ReportDialogResult(result, plan.Action, fallbackPath, cloudShortcut);
             Post(report);
         });
     }
 
-    void ReportDialogResult(DialogRunResult result, string fallbackPath, bool cloudShortcut)
+    void ReportDialogResult(DialogRunResult result, EnterAction action, string fallbackPath, bool cloudShortcut)
     {
         switch (result.Outcome)
         {
@@ -550,6 +550,10 @@ internal sealed class SearchForm : Form
                 return;
             case DialogOutcome.ClosedUnexpectedly:
                 _notify(UiText.Get("Dialog.Closed"));
+                return;
+            case DialogOutcome.NoAnswer:
+                // The name box was left as FolderLeap wrote it, on purpose (see DialogOperator): say so plainly.
+                _notify(UiText.Get(action == EnterAction.ChooseFileInDialog ? "Dialog.NoAnswer.File" : "Dialog.NoAnswer.Folder"));
                 return;
         }
         // Not done: leave the path on the clipboard so one Ctrl+V finishes the job.

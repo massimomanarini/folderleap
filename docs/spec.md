@@ -308,23 +308,30 @@ Nella finestra di ricerca la riga in basso dice sempre, in parole, che cosa far�
 
 "Apri" si assegna a una sola struttura, perché è l'unico caso in cui si scrive il nome di un file e si conferma. In ogni dubbio la risposta è "incerta", che vale come Salva. Questa tabella nasce da ciò che si sa delle finestre standard e va confermata sul campo: `tools/FolderLeap.DialogCheck` la verifica su finestre vere e, con `--watch`, descrive la finestra di qualsiasi programma.
 
-*Azione.* Solo messaggi ordinari di Windows alla finestra, ciascuno con un tempo limite: leggere e scrivere il testo della casella del nome, e comunicare alla finestra che il suo pulsante di conferma è stato premuto. **Nessun tasto simulato, nessun clic a coordinate, nessun hook della tastiera** (per la scorciatoia basta `RegisterHotKey`): meno fragile e meno sospetto per gli antivirus. La procedura sta in Core (`DialogOperator`) ed è provata con finestre simulate:
+*Azione.* Solo messaggi ordinari di Windows alla finestra, ciascuno con un tempo limite: leggere e scrivere il testo della casella del nome, e comunicare alla finestra che il suo pulsante di conferma è stato premuto. **Nessun tasto simulato, nessun clic a coordinate, nessun hook della tastiera** (per la scorciatoia basta `RegisterHotKey`): meno fragile e meno sospetto per gli antivirus. La procedura sta in Core (`DialogOperator`).
 
-1. **Si legge e si conserva il testo della casella del nome.** Se non si riesce a leggerlo non si scrive nulla.
-2. **Una cartella si scrive sempre con la barra finale** (`...\Contratti\`), dopo aver controllato che esista. Senza la barra, se la cartella non c'è più una finestra Salva potrebbe prenderla per il nome di un nuovo file.
-3. Si conferma, e si aspetta al massimo 3 secondi che la barra dell'indirizzo mostri la cartella. Se la barra non c'è o mostra un nome invece del percorso, lo spostamento vale come "non verificato".
-4. **Si rimette nella casella il testo di prima**, si aspetta un momento e si controlla di nuovo, perché alcune finestre riscrivono la casella mentre finiscono di caricare la cartella. Vale anche se l'utente aveva già modificato il nome.
-5. Un file si scrive solo in una finestra riconosciuta come Apri: percorso completo, conferma, e la finestra si chiude.
+**La regola su cui si regge tutto: nella casella non c'è mai un vero nome di file mentre una conferma inviata da FolderLeap può essere ancora in attesa.** Una finestra Salva agisce su ciò che trova nella casella nel momento in cui gestisce la conferma: se il nome proposto tornasse al suo posto troppo presto, FolderLeap avrebbe premuto "Salva". Da qui i passi, in quest'ordine:
+
+1. **Se la finestra mostra già la cartella voluta, non si scrive e non si conferma nulla.** È il caso più frequente, ed è anche quello in cui un errore costerebbe di più.
+2. **Si legge e si conserva il testo della casella del nome.** Se non si riesce a leggerlo non si scrive nulla.
+3. **Una cartella si scrive sempre con la barra finale** (`...\Contratti\`), dopo aver controllato che esista. Un testo così può solo far cambiare cartella, in qualunque momento venga letto.
+4. **La conferma viene inviata e attesa**, fino a 20 secondi: FolderLeap prosegue solo quando la finestra ha finito di gestirla. Non viene "accodata": una conferma accodata verrebbe gestita in un momento qualsiasi, anche dopo.
+5. **Solo a conferma gestita si rimette nella casella il testo di prima.** Poi si guarda la barra dell'indirizzo, per al massimo 3 secondi, solo per dire se lo spostamento è verificato; si aspetta un momento e si ricontrolla la casella, perché alcune finestre la riscrivono mentre finiscono di caricare la cartella. Vale anche se l'utente aveva già modificato il nome.
+6. **Se la finestra non risponde in tempo, la casella non si tocca più**: resta il percorso della cartella, e l'utente viene avvisato di guardare la finestra e riscrivere il nome. Nessun segno successivo vale come prova: la barra dell'indirizzo che cambia o la casella che cambia potrebbero essere opera dell'utente mentre la conferma è ancora in attesa.
+7. Un file si scrive solo in una finestra riconosciuta come Apri: percorso completo, conferma, e la finestra si chiude.
 
 Non si scrivono nella casella i percorsi che una finestra leggerebbe come comandi (con `*`, `?` o virgolette) né quelli oltre 259 caratteri: in quei casi il percorso si copia.
+
+La procedura è provata con finestre simulate che hanno una coda di messaggi: la conferma può essere gestita subito, tardi, dopo il tempo limite o mai, e in 5.000 combinazioni casuali una finestra Salva o incerta non deve mai gestire una conferma con un nome di file nella casella. Resta un'ipotesi che solo Windows può confermare: che la finestra legga la casella *mentre* gestisce la conferma, e non più tardi. La verifica è in `tools/FolderLeap.DialogCheck`, con finestre Salva il cui nome proposto esiste già nella cartella di arrivo: se la finestra leggesse la casella in ritardo, comparirebbe la domanda di sovrascrittura.
 
 *Quando qualcosa non va.* La finestra di ricerca a quel punto è già nascosta, quindi l'avviso compare vicino all'orologio.
 
 | Situazione | Cosa succede |
 |---|---|
 | Finestra chiusa nel frattempo, programma che non risponde, programma avviato come amministratore (Windows rifiuta i messaggi) | Non si tocca nulla. Percorso copiato negli appunti, avviso |
-| La finestra non accetta il percorso | Si rimette il testo di prima. Percorso copiato, avviso |
-| La finestra risponde con un suo messaggio ("percorso inesistente") | Si rimette il testo di prima sotto il messaggio, che resta all'utente. Percorso copiato, avviso |
+| La finestra non accetta il percorso, o la conferma di sicuro non le è arrivata | Si rimette il testo di prima. Percorso copiato, avviso |
+| La conferma è stata gestita e la finestra mostra un suo messaggio | Si rimette il testo di prima sotto il messaggio, che resta all'utente. Percorso copiato, avviso |
+| **Nessuna risposta alla conferma entro il tempo limite** (finestra lenta, oppure ferma su un suo messaggio) | **La casella resta com'è, con il percorso della cartella.** Avviso: guardare la finestra e riscrivere il nome prima di salvare |
 | Non si riesce a rimettere il nome com'era | Avviso esplicito: controllare il nome prima di salvare |
 | La finestra si chiude quando doveva solo cambiare cartella | Avviso esplicito. Non dovrebbe poter accadere, per la barra finale; se accade va segnalato |
 

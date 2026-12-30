@@ -21,6 +21,8 @@ internal static class NativeMethods
     public const uint GA_PARENT = 1;
     public const int IDOK = 1;
     public const int IDCANCEL = 2;
+    public const int ERROR_ACCESS_DENIED = 5;
+    public const int ERROR_INVALID_WINDOW_HANDLE = 1400;
 
     // BOOL RegisterHotKey(HWND hWnd, int id, UINT fsModifiers, UINT vk);
     [DllImport("user32.dll", SetLastError = true)]

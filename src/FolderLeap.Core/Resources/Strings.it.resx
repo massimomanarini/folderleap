@@ -253,4 +253,10 @@
   <data name="Search.CopiedMany" xml:space="preserve">
     <value>{0} elementi copiati</value>
   </data>
+  <data name="Dialog.NoAnswer.Folder" xml:space="preserve">
+    <value>La finestra dei file non ha risposto. Nella casella del nome ora c'è il percorso della cartella al posto del nome del file: guardare la finestra e riscrivere il nome prima di salvare.</value>
+  </data>
+  <data name="Dialog.NoAnswer.File" xml:space="preserve">
+    <value>La finestra Apri non ha risposto. Il percorso del file è nella casella del nome: guardare la finestra e premere Apri se è ancora in attesa.</value>
+  </data>
 </root>

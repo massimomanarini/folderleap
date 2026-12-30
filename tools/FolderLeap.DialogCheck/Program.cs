@@ -56,6 +56,12 @@ internal static class Program
         {
             CheckOpen("modern Open dialog", modern: true, start, target, sample);
             CheckSave("modern Save dialog", modern: true, start, target, other, existing);
+            // The dangerous cases: a confirm issued by FolderLeap must never meet a real file name.
+            CheckSaveNeverConfirms("modern Save, already in the wanted folder, new name", true, initial: target, proposed: "does not exist yet.txt", goTo: target);
+            CheckSaveNeverConfirms("modern Save, already in the wanted folder, existing name", true, initial: other, proposed: "existing.txt", goTo: other);
+            CheckSaveNeverConfirms("modern Save, moving to a folder where the proposed name exists", true, initial: start, proposed: "existing.txt", goTo: other);
+            CheckSaveNeverConfirms("modern Save, moving to a folder where the proposed name is new", true, initial: start, proposed: "does not exist yet.txt", goTo: target);
+            CheckSaveNeverConfirms("old-style Save, moving to a folder where the proposed name exists", false, initial: start, proposed: "existing.txt", goTo: other);
             CheckOpen("old-style Open dialog", modern: false, start, target, sample);
             CheckSave("old-style Save dialog", modern: false, start, target, other, existing);
             CheckFolderPicker(start);
@@ -186,6 +192,51 @@ internal static class Program
             else Warn($"{name}: could not type a name to test with");
         });
         Expect(result == DialogResult.Cancel, $"{name}: the dialog ended by Cancel, nothing was saved", result.ToString());
+    }
+
+    /// <summary>
+    /// Enter on a folder in a Save dialog whose name box holds a name that would save, or ask to overwrite,
+    /// if the dialog ever acted on it. Afterwards, and again a little later: the dialog is still open, it is
+    /// not showing any message, the name is untouched, and the program got "Cancel".
+    /// </summary>
+    static void CheckSaveNeverConfirms(string name, bool modern, string initial, string proposed, string goTo)
+    {
+        Section(name);
+        using var dialog = new SaveFileDialog
+        {
+            AutoUpgradeEnabled = modern,
+            InitialDirectory = initial,
+            FileName = proposed,
+            OverwritePrompt = true,
+            RestoreDirectory = true,
+        };
+        var result = RunWithDialog(dialog, window =>
+        {
+            var found = WaitForFileDialog(window);
+            if (found is null) { Fail(name, "the window was not recognized as a file dialog"); return; }
+            Expect(found.Kind != DialogKind.Open, $"{name}: never recognized as Open", "recognized as Open");
+            if (found.Kind is not (DialogKind.Save or DialogKind.UncertainFileDialog)) return;
+
+            var channel = found.CreateChannel();
+            Console.WriteLine($"  address bar before: [{channel.ReadAddress()}]");
+            var others = DialogWindowsOfThisProcess();
+            var outcome = DialogOperator.Run(channel, DialogPlanner.Plan(found.Kind, true, goTo));
+            Console.WriteLine($"  outcome: {outcome.Outcome}; address bar after: [{channel.ReadAddress()}]");
+            Report(modern, outcome.Succeeded, $"{name}: the dialog is in the wanted folder", outcome.Outcome.ToString());
+
+            // Twice: at once, and after the dialog has had time to do anything it may have put off.
+            foreach (int pause in new[] { 0, 2500 })
+            {
+                Thread.Sleep(pause);
+                string when = pause == 0 ? "at once" : "2.5 s later";
+                Expect(NativeMethods.IsWindow(window), $"{name}: the dialog is still open ({when})", "it closed: a save was confirmed");
+                Expect(NativeMethods.IsWindowEnabled(window), $"{name}: no overwrite question or other message ({when})", "the dialog is showing a message");
+                Expect(DialogWindowsOfThisProcess().Count <= others.Count, $"{name}: no extra dialog appeared ({when})", "another dialog window is open");
+                if (outcome.Outcome != DialogOutcome.NoAnswer)
+                    Expect(channel.ReadName() == proposed, $"{name}: the proposed name is untouched ({when})", $"now [{channel.ReadName()}]");
+            }
+        });
+        Expect(result == DialogResult.Cancel, $"{name}: the program got 'Cancel': nothing was saved", result.ToString());
     }
 
     static void CheckFolderPicker(string start)
