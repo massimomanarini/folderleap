@@ -196,6 +196,7 @@ Premere `Ctrl+Shift+Space` da un programma qualsiasi (per esempio dal Blocco not
 | 23 | Su un file premere Ctrl+C, poi Ctrl+V in una cartella di Esplora risorse | Compare una copia del file. **L'originale è ancora al suo posto** |
 | 24 | Ctrl+Maiusc+C, poi Ctrl+V nel Blocco note | Viene incollato il percorso completo |
 | 25 | Premere Esc; riaprire e fare clic fuori dalla finestra | In entrambi i casi la finestra sparisce. Il programma resta attivo |
+| 25b | Aprire Impostazioni e, a finestra aperta, premere la scorciatoia | Non succede nulla finché Impostazioni è aperta |
 | 26 | Clic sinistro sull'icona vicino all'orologio | Apre la ricerca. Con il destro: menu con Cerca, Aggiorna ora, Impostazioni, Apri la cartella dei dati, Esci |
 
 ### Aggiornamento e archivi non raggiungibili
@@ -207,7 +208,7 @@ Premere `Ctrl+Shift+Space` da un programma qualsiasi (per esempio dal Blocco not
 | 29 | Rinominare `FolderLeapProva\Progetti` in `ProgettiX`, premere F5, cercare `rossi contratti` | Progetti › Rossi › Contratti c'è ancora. In basso: "Progetti: non raggiungibile, indice di … fa". Invio su quella riga: messaggio "Impossibile aprire" |
 | 30 | Nel frattempo creare `Clienti\Verdi`, F5, cercare `verdi` | Si trova: l'altro archivio continua ad aggiornarsi |
 | 31 | Rinominare di nuovo in `Progetti`, F5 | L'avviso in basso sparisce |
-| 32 | Cancellare `Clienti\Rossi` (più del 30% dell'archivio), F5, cercare `rossi` | I risultati di Clienti ci sono ancora, con l'avviso "sembrano mancare molti elementi". Dopo un secondo F5 spariscono |
+| 32 | Cancellare `Clienti\Rossi` (più del 30% dell'archivio), F5, cercare `rossi` | I risultati sotto Clienti › Rossi restano finché due scansioni di seguito non trovano lo stesso calo; nel frattempo in basso c'è l'avviso "sembrano mancare molti elementi". Spariscono al primo o al secondo F5: la prima delle due scansioni può essere già partita da sola, per la notifica della cancellazione |
 | 33 | Aprire `%LOCALAPPDATA%\FolderLeap\log.txt` | Contiene righe con conteggi e tempi. **Nessun nome di file o cartella** |
 | 34 | Gestione attività, con il programma fermo da un minuto | CPU a 0% o quasi; annotare la memoria usata |
 

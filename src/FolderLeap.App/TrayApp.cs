@@ -47,7 +47,10 @@ internal sealed class TrayApp : ApplicationContext
         _ = _searchForm.Handle;         // create the window now, hidden: the shortcut only has to show it
         _catalog.Changed += OnCatalogChanged;
 
-        _searchMenuItem = new ToolStripMenuItem(SearchMenuText(), null, (_, _) => _searchForm.ShowSearch());
+        _searchMenuItem = new ToolStripMenuItem(SearchMenuText(), null, (_, _) =>
+        {
+            if (!_settingsOpen) _searchForm.ShowSearch();
+        });
         _menu = new ContextMenuStrip();
         _menu.Items.Add(_searchMenuItem);
         _menu.Items.Add(new ToolStripMenuItem(UiText.Get("Tray.Refresh"), null, (_, _) => _service.RefreshNow()));
@@ -66,11 +69,15 @@ internal sealed class TrayApp : ApplicationContext
         };
         _tray.MouseClick += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left) _searchForm.ShowSearch();
+            if (e.Button == MouseButtons.Left && !_settingsOpen) _searchForm.ShowSearch();
         };
 
         _hotkeyWindow = new HotkeyWindow();
-        _hotkeyWindow.Pressed += (_, _) => _searchForm.ToggleSearch();
+        _hotkeyWindow.Pressed += (_, _) =>
+        {
+            // While the settings dialog is open every other window is disabled: do not show a dead search box.
+            if (!_settingsOpen) _searchForm.ToggleSearch();
+        };
         bool hotkeyOk = RegisterHotkey();
 
         // Messages and the first-run settings window wait until the message loop is running.
