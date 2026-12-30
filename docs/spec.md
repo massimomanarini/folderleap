@@ -96,6 +96,7 @@ folderleap/
       Search/            indice, ricerca, punteggio, correzione
       Indexing/          scansione, indice salvato, regola 3, più archivi, aggiornamento
       Configuration/     config.json, scorciatoia, log
+      Dialogs/           riconoscimento delle finestre Apri/Salva, regole di Invio, procedura
       Presentation/      righe dei risultati, testi, riga di stato
       Resources/         testi in inglese e in italiano (.resx)
     FolderLeap.App/      net10.0-windows  finestra, tray, scorciatoia, impostazioni
@@ -103,6 +104,8 @@ folderleap/
     FolderLeap.Core.Tests/   programma da console che esegue i test
   bench/
     FolderLeap.Bench/        archivio sintetico
+  tools/
+    FolderLeap.DialogCheck/  prova il codice delle finestre Apri/Salva su finestre vere (solo Windows)
   installer/
     folderleap.iss       installer per utente (Inno Setup)
   build/
@@ -115,7 +118,7 @@ folderleap/
     spec.md              questo file
     testing.md           come compilare, provare e controllare a mano
     releasing.md         come pubblicare una versione
-    compatibility.md     da creare con i risultati delle verifiche della sezione 3
+    compatibility.md     tabella di compatibilità, da compilare con le prove
 ```
 
 - Un eseguibile, istanza singola, icona vicino all'orologio, avvio con Windows (`HKCU\...\Run`, disattivabile).
@@ -269,10 +272,10 @@ Una casella e sotto fino a 50 risultati, al centro dello schermo attivo. Si crea
 | Ctrl+Invio | Apri in Esplora risorse | Apri la cartella con il file selezionato |
 | → | Mostra il contenuto | – |
 | ← | Torna ai risultati | Torna ai risultati |
-| Ctrl+C | Copia la cartella | Copia il file |
+| Ctrl+C | Copia la cartella (o tutte le righe selezionate) | Copia il file (o tutte le righe selezionate) |
 | Ctrl+Maiusc+C | Copia il percorso come testo | Copia il percorso come testo |
 | Ctrl+D | – | Metti nella cartella di appoggio, se attiva (6.4) |
-| Trascinamento | – | Trascina nel programma, anche più file |
+| Trascinamento | – | Trascina nel programma, anche più file (6.3 bis) |
 | Esc | Chiudi | Chiudi |
 
 **Il trascinamento deve offrire solo l'effetto Copia, mai Sposta**: altrimenti il programma di destinazione potrebbe far sparire l'originale.
@@ -285,15 +288,55 @@ Prima di mostrarsi, il programma memorizza la finestra attiva.
 | Finestra **Apri** | Ci si posiziona | Scrive il percorso completo e conferma: file scelto |
 | Finestra **Salva** | Ci si posiziona, **mantenendo il nome proposto** | Si posiziona nella sua cartella. **Non scrive mai il nome di un file esistente** |
 | Tipo incerto | Come Salva | Come Salva |
+| Finestra **di scelta cartella** | Non viene pilotata: il percorso si copia negli appunti e un messaggio invita a incollarlo | Come per la cartella, con la cartella che contiene il file |
 | Qualsiasi altra | Apre in Esplora risorse | Apre il file |
 
-**Aggancio (tappa 4, da verificare su Windows).** Le finestre standard hanno classe `#32770`, la stessa di ogni finestra di dialogo: si riconoscono dal campo "Nome file", in genere il controllo 1148 (Apri) o 1001 (Salva), da confermare con Spy++ o Accessibility Insights. Si scrive il percorso nel campo e si conferma. Tre precauzioni, aggiunte in fase di progetto perché scrivere un percorso nel campo del nome è proprio l'operazione che può violare la regola sulle finestre Salva:
+Nella finestra di ricerca la riga in basso dice sempre, in parole, che cosa farà Invio sulla voce selezionata: per esempio "Invio: vai alla cartella di questo file nella finestra dei file (il nome del file non cambia)". **Ctrl+Invio apre sempre in Esplora risorse**, anche quando la finestra di partenza è una finestra dei file.
 
-1. **Prima di scrivere, leggere e conservare il testo del campo.** Dopo lo spostamento, se il campo non contiene più il nome proposto, lo si rimette. È questo che garantisce "mantenendo il nome proposto", qualunque cosa faccia la finestra.
-2. **Il percorso di una cartella si scrive sempre con la barra finale** (`...\Contratti\`), dopo aver controllato che la cartella esista. Senza la barra, se la cartella non c'è più la finestra Salva potrebbe prenderlo per il nome di un nuovo file e il programma di destinazione lo salverebbe.
-3. **In caso di dubbio non si conferma nulla.** Se il campo non si trova, se la finestra appartiene a un programma avviato come amministratore (i messaggi non arrivano), o se non reagisce entro 500 ms: rimettere il testo originale, copiare il percorso negli appunti e avvisare.
+**Come funziona l'aggancio (tappa 4).** Scritto su Linux e non ancora provato su Windows: lo stato reale, programma per programma, è in `docs/compatibility.md`.
 
-Nessuna regola dedicata a singoli programmi. Nessuna simulazione di clic a coordinate, nessun hook globale della tastiera (basta `RegisterHotKey`): meno fragile e meno sospetto per gli antivirus.
+*Riconoscimento.* Quando si preme la scorciatoia, prima di mostrarsi, il programma annota la finestra in primo piano e ne legge la struttura: classe della finestra, e classe e identificativo di ogni controllo. Mai il titolo né alcun testo, quindi la lingua di Windows e del programma non conta, e non ci sono regole per singoli programmi. La decisione sta in Core (`DialogClassifier`):
+
+| Struttura | Esito |
+|---|---|
+| Finestra `#32770` di nuovo tipo, con la casella del nome dentro `ComboBoxEx32` | **Apri** |
+| Finestra `#32770` di nuovo tipo, con la casella del nome dentro `FloatNotifySink` | **Salva** |
+| Finestra `#32770` di nuovo tipo, con entrambe le caselle | Incerta |
+| Finestra `#32770` di vecchio tipo (senza `DUIViewWndClassName`): Apri e Salva sono identiche | Incerta |
+| Finestra `#32770` di nuovo tipo con una sola casella di testo libera | Scelta cartella |
+| Ogni altra finestra, comprese le normali finestre di dialogo e i messaggi | Nessuna: Invio si comporta come sempre |
+
+"Apri" si assegna a una sola struttura, perché è l'unico caso in cui si scrive il nome di un file e si conferma. In ogni dubbio la risposta è "incerta", che vale come Salva. Questa tabella nasce da ciò che si sa delle finestre standard e va confermata sul campo: `tools/FolderLeap.DialogCheck` la verifica su finestre vere e, con `--watch`, descrive la finestra di qualsiasi programma.
+
+*Azione.* Solo messaggi ordinari di Windows alla finestra, ciascuno con un tempo limite: leggere e scrivere il testo della casella del nome, e comunicare alla finestra che il suo pulsante di conferma è stato premuto. **Nessun tasto simulato, nessun clic a coordinate, nessun hook della tastiera** (per la scorciatoia basta `RegisterHotKey`): meno fragile e meno sospetto per gli antivirus. La procedura sta in Core (`DialogOperator`) ed è provata con finestre simulate:
+
+1. **Si legge e si conserva il testo della casella del nome.** Se non si riesce a leggerlo non si scrive nulla.
+2. **Una cartella si scrive sempre con la barra finale** (`...\Contratti\`), dopo aver controllato che esista. Senza la barra, se la cartella non c'è più una finestra Salva potrebbe prenderla per il nome di un nuovo file.
+3. Si conferma, e si aspetta al massimo 3 secondi che la barra dell'indirizzo mostri la cartella. Se la barra non c'è o mostra un nome invece del percorso, lo spostamento vale come "non verificato".
+4. **Si rimette nella casella il testo di prima**, si aspetta un momento e si controlla di nuovo, perché alcune finestre riscrivono la casella mentre finiscono di caricare la cartella. Vale anche se l'utente aveva già modificato il nome.
+5. Un file si scrive solo in una finestra riconosciuta come Apri: percorso completo, conferma, e la finestra si chiude.
+
+Non si scrivono nella casella i percorsi che una finestra leggerebbe come comandi (con `*`, `?` o virgolette) né quelli oltre 259 caratteri: in quei casi il percorso si copia.
+
+*Quando qualcosa non va.* La finestra di ricerca a quel punto è già nascosta, quindi l'avviso compare vicino all'orologio.
+
+| Situazione | Cosa succede |
+|---|---|
+| Finestra chiusa nel frattempo, programma che non risponde, programma avviato come amministratore (Windows rifiuta i messaggi) | Non si tocca nulla. Percorso copiato negli appunti, avviso |
+| La finestra non accetta il percorso | Si rimette il testo di prima. Percorso copiato, avviso |
+| La finestra risponde con un suo messaggio ("percorso inesistente") | Si rimette il testo di prima sotto il messaggio, che resta all'utente. Percorso copiato, avviso |
+| Non si riesce a rimettere il nome com'era | Avviso esplicito: controllare il nome prima di salvare |
+| La finestra si chiude quando doveva solo cambiare cartella | Avviso esplicito. Non dovrebbe poter accadere, per la barra finale; se accade va segnalato |
+
+**Finestre di scelta cartella.** Non vengono pilotate. Scrivere un percorso e confermare, lì, non sposta la vista: sceglie la cartella e chiude la finestra, cioè conferma al posto dell'utente. Finché non è provato su finestre vere, FolderLeap copia il percorso e lascia incollare e confermare all'utente.
+
+### 6.3 bis Trascinamento e selezione multipla
+- Con Ctrl o Maiusc e il mouse si selezionano più righe; le frecce tornano a una riga sola.
+- Trascinando una riga selezionata si trascinano tutti i file selezionati; trascinando una riga non selezionata, solo quella. Le cartelle non si trascinano.
+- **L'unico effetto offerto è Copia**: il programma di destinazione non può chiedere uno spostamento, e l'originale resta dov'è.
+- Durante il trascinamento la finestra di ricerca non si nasconde, anche se un altro programma passa in primo piano; si nasconde a rilascio avvenuto.
+- Ctrl+C copia tutte le righe selezionate, cartelle comprese.
+- Per i documenti Google (6.5) compare un avviso quando li si trascina, li si copia o li si sceglie in una finestra Apri.
 
 ### 6.4 Cartella di appoggio (facoltativa, spenta all'inizio)
 Per i programmi che non accettano il trascinamento e non usano finestre standard, come applicazioni remote o nel browser.
@@ -414,6 +457,7 @@ Obiettivi da verificare, non misure.
 ## 9. Sicurezza e privacy
 - Nessuna connessione di rete propria, nessuna telemetria. L'indice contiene nomi di file e cartelle e resta nel profilo dell'utente.
 - Sola lettura sugli archivi; si scrive solo in `%LOCALAPPDATA%\FolderLeap`, nella cartella di appoggio e nella chiave di avvio.
+- Delle finestre degli altri programmi si leggono solo la struttura (classi e identificativi dei controlli) e, per le finestre dei file, il testo della casella del nome e della barra dell'indirizzo. Non si registra nulla di ciò che si legge; nel log finiscono solo il tipo di finestra e l'esito. Nessun tasto viene intercettato o simulato.
 - Valgono i permessi di Windows e del servizio cloud: ciò che l'utente non può vedere non entra nel suo indice.
 - L'eseguibile non firmato può far scattare SmartScreen. Per pochi PC basta sbloccarlo; per distribuirlo serve un certificato di firma.
 - Nel repository non devono mai finire percorsi, nomi o indici reali: solo dati di prova inventati. Mettere `*.bin` e `config.json` in `.gitignore`.
@@ -427,17 +471,17 @@ Obiettivi da verificare, non misure.
 | 1 | Core: indice, ricerca, test, benchmark | Tutti i test dell'Appendice B passano | **Fatta e provata** (Linux) |
 | 2 | Scansione, più archivi, indice salvato, aggiornamento | Scollegando un archivio il suo indice resta e gli altri continuano ad aggiornarsi | **Fatta e provata** (Linux, con cartelle temporanee). Da ripetere su Windows e su archivi veri |
 | 3 | Finestra, tray, scorciatoia, impostazioni, apertura in Esplora risorse, copia | **Prima versione usabile: farla provare qui** | **Compilata e avviata su Windows** dal titolare il 30/12/2026 (SDK 10.0.405): funziona, la ricerca è veloce. I controlli di `docs/testing.md` non sono ancora stati riportati uno per uno |
-| 4 | Trascinamento e aggancio Apri/Salva | Tabella di compatibilità compilata; il nome proposto in Salva non cambia mai | Da fare |
+| 4 | Trascinamento e aggancio Apri/Salva | Tabella di compatibilità compilata; il nome proposto in Salva non cambia mai | **Scritta, non ancora compilata né provata su Windows.** Regole e procedura sono in Core con i loro test; la prova su finestre vere è `tools/FolderLeap.DialogCheck` in CI; la tabella di compatibilità è da compilare |
 | 5 | Uso recente, precaricamento, cartella di appoggio | Obiettivi della sezione 8 misurati su un PC reale | Da fare |
 | 6 | Distribuzione: installer, firma, aggiornamenti, README | Installazione pulita su un PC senza strumenti di sviluppo | **Iniziata.** Scritti l'installer per utente (Inno Setup), lo script che crea i pacchetti e i flussi di compilazione e rilascio su GitHub, con prova automatica dell'installer: **da verificare con la prima esecuzione di CI**, vedi `docs/releasing.md`. Mancano firma del codice e aggiornamenti automatici |
 
-### Cosa manca alla tappa 3 rispetto alla sezione 6
+### Cosa manca rispetto alla sezione 6
 Rinviato di proposito, per tenere piccola la parte che non si può provare in automatico:
 - parole trovate in evidenza: le cartelle sono in grassetto, i file in carattere normale;
 - icone per tipo di file nelle righe (regola 2 della sezione 5);
 - tema scuro;
 - ultime 10 voci usate a casella vuota: dipende dall'uso recente, tappa 5;
-- Invio dentro le finestre Apri/Salva: tappa 4. Per ora Invio apre sempre la cartella in Esplora risorse o il file.
+- finestre di scelta cartella: non pilotate, il percorso si copia (6.3).
 
 ---
 
@@ -451,6 +495,7 @@ winget install Microsoft.DotNet.SDK.10
 dotnet run -c Release --project tests/FolderLeap.Core.Tests     # test: deve finire con "0 failed"
 dotnet run -c Release --project bench/FolderLeap.Bench          # benchmark, circa un minuto
 dotnet build -c Release                                         # tutto, App compresa (solo Windows)
+dotnet run -c Release --project tools/FolderLeap.DialogCheck    # finestre Apri/Salva vere (solo Windows)
 
 dotnet publish src/FolderLeap.App -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:PublishReadyToRun=true `
@@ -463,7 +508,7 @@ dotnet publish src/FolderLeap.App -c Release -r win-x64 --self-contained true `
 - Il progetto non usa pacchetti NuGet. La pubblicazione `--self-contained` scarica però da nuget.org i componenti di .NET da includere nell'eseguibile: serve la rete.
 - Gli stessi comandi girano su GitHub a ogni push (`.github/workflows/ci.yml`, su Windows). Lì `build/package.ps1` crea anche zip, installer e impronte SHA-256, e l'installer viene installato e disinstallato per prova. Un tag `v…` prepara la bozza di un rilascio con gli stessi file, creati dallo stesso script (`release.yml`). La procedura è in `docs/releasing.md`.
 
-**Cosa è stato provato davvero.** Core, test e benchmark sono compilati ed eseguiti su Linux a ogni modifica. Il progetto App è stato scritto su Linux, dove non si può compilare; il titolare lo ha compilato e avviato su Windows il 30/12/2026. I controlli manuali di `docs/testing.md` non sono ancora stati riportati uno per uno: fino ad allora le singole funzioni dell'App vanno considerate non verificate. La scheda Informazioni, l'installer e i flussi su GitHub sono stati scritti dopo quella prova e non sono ancora stati eseguiti.
+**Cosa è stato provato davvero.** Core, test e benchmark sono compilati ed eseguiti su Linux a ogni modifica. Il progetto App è stato scritto su Linux, dove non si può compilare; il titolare lo ha compilato e avviato su Windows il 30/12/2026. I controlli manuali di `docs/testing.md` non sono ancora stati riportati uno per uno: fino ad allora le singole funzioni dell'App vanno considerate non verificate. L'aggancio alle finestre Apri/Salva e il trascinamento (tappa 4) sono stati scritti dopo quella prova e non sono ancora stati compilati né eseguiti su Windows.
 
 ---
 

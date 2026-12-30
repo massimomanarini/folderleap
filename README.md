@@ -4,7 +4,7 @@
 
 Instant folder and file search for Windows. Type two words, land in the right folder, from any app.
 
-> **Status: early development.** The core (search engine, scanning, saved index, background refresh) is implemented and covered by tests. The Windows app (search window, tray icon, hotkey, settings) builds and runs on Windows 11; its manual checklist has not been completed yet. Open/Save dialog integration and drag and drop are not there yet. The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
+> **Status: early development.** The core (search engine, scanning, saved index, background refresh) is implemented and covered by tests. The Windows app (search window, tray icon, hotkey, settings) builds and runs on Windows 11; its manual checklist has not been completed yet. Open/Save dialog integration and drag and drop are implemented but not yet verified on Windows: see the [compatibility table](docs/compatibility.md). The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
 
 ## Download
 
@@ -13,7 +13,7 @@ Installers and zip files are published on the [Releases page](https://github.com
 - **Setup** (`FolderLeap-<version>-setup.exe`): installs for the current user, no administrator rights needed.
 - **Zip** (`FolderLeap-<version>-win-x64.zip`): the program alone, runs from any folder.
 
-Requires 64-bit Windows 10 or 11; nothing else needs to be installed. The files are not digitally signed, so Windows SmartScreen may warn on first run ("More info", then "Run anyway"). Each release includes SHA-256 checksums.
+Requires 64-bit Windows; nothing else needs to be installed. FolderLeap has been tested on Windows 11 only: Windows 10 is expected to work but has not been tested. The files are not digitally signed, so Windows SmartScreen may warn on first run ("More info", then "Run anyway"). Each release includes SHA-256 checksums.
 
 ## The idea
 

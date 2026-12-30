@@ -1,6 +1,6 @@
 # FolderLeap: compilare, provare, controllare
 
-Guida pratica per chi ha un PC Windows 11 con l'SDK di .NET 10 e vuole verificare il lavoro delle tappe 1, 2 e 3. Tutti i comandi sono per PowerShell.
+Guida pratica per chi ha un PC Windows 11 con l'SDK di .NET 10 e vuole verificare il lavoro delle tappe da 1 a 4. Tutti i comandi sono per PowerShell.
 
 **Cosa è già stato provato e cosa no**
 
@@ -9,6 +9,7 @@ Guida pratica per chi ha un PC Windows 11 con l'SDK di .NET 10 e vuole verificar
 | `FolderLeap.Core` (ricerca, scansione, indice salvato, aggiornamento, testi) | Compilato ed eseguito su Linux: tutti i test passati, 1 saltato |
 | Benchmark | Eseguito su Linux |
 | `FolderLeap.App` (finestra, tray, scorciatoia, impostazioni, icona) | Scritto su Linux, dove non si può compilare. **Compilato e avviato su Windows il 30/12/2026**: funziona. I controlli della sezione 6 non sono ancora stati riportati uno per uno |
+| Finestre Apri/Salva e trascinamento (tappa 4) | Regole e procedura provate in Core su Linux con finestre simulate. **La parte che parla con Windows non è mai stata compilata né eseguita**: vedi la sezione 7 |
 
 Se un comando dà errore, copiare l'intero messaggio: serve così com'è per correggere.
 
@@ -51,7 +52,7 @@ dotnet run -c Release --project tests/FolderLeap.Core.Tests
 **Atteso:** una riga `PASS` per ogni test e in fondo qualcosa come
 
 ```
-128 passed, 0 failed, 1 skipped, 6.5 s
+149 passed, 0 failed, 1 skipped, 6.5 s
 ```
 
 - Conta `0 failed`. Con un test fallito compare `FAIL`, il motivo, e in fondo l'elenco `FAILED: ...`.
@@ -223,7 +224,83 @@ Premere `Ctrl+Shift+Space` da un programma qualsiasi (per esempio dal Blocco not
 | 33 | Aprire `%LOCALAPPDATA%\FolderLeap\log.txt` | Contiene righe con conteggi e tempi. **Nessun nome di file o cartella** |
 | 34 | Gestione attività, con il programma fermo da un minuto | CPU a 0% o quasi; annotare la memoria usata |
 
-### Da annotare
+---
+
+## 7. Controlli manuali della tappa 4: finestre Apri/Salva e trascinamento
+
+Questa parte è stata scritta senza poterla compilare né provare. Conviene seguirla nell'ordine: prima la prova automatica, poi il Blocco note, poi i programmi veri. Gli esiti vanno riportati in `docs/compatibility.md`.
+
+**Regola da tenere d'occhio in ogni prova di salvataggio: il nome del file proposto non deve mai cambiare, e nessun file deve essere salvato o sovrascritto senza che lo si chieda.** Per le prove usare la cartella `FolderLeapProva`, non documenti veri.
+
+### 7.1 Prova automatica
+
+```powershell
+dotnet run -c Release --project tools/FolderLeap.DialogCheck
+```
+
+Apre da sola alcune finestre Apri, Salva e di scelta cartella, le pilota con lo stesso codice del programma e le richiude; non toccare mouse e tastiera per mezzo minuto. **Atteso:** in fondo `0 failed`. Copiare tutto l'output, anche se va bene: contiene la struttura delle finestre, che serve a correggere il riconoscimento. Eventuali `WARNING` riguardano le finestre di vecchio tipo e non sono errori.
+
+Se una finestra di un programma non viene riconosciuta, questo comando la descrive (solo classi e numeri, nessun titolo e nessun nome di file): avviarlo, portare in primo piano la finestra entro 5 secondi, copiare l'output.
+
+```powershell
+dotnet run -c Release --project tools/FolderLeap.DialogCheck -- --watch
+```
+
+### 7.2 Blocco note (il caso base)
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 40 | Blocco note → File → Apri. Con la finestra Apri in primo piano premere la scorciatoia, scrivere `rossi contratti` | La riga in basso dice "Invio: vai a questa cartella nella finestra Apri" |
+| 41 | Invio sulla cartella | La finestra di ricerca sparisce; la finestra Apri mostra `Clienti\Rossi\Contratti`; la casella "Nome file" è come prima |
+| 42 | Di nuovo la scorciatoia, `rossi credito`, Invio sul file `.pdf` (meglio provare con un `.txt` creato apposta) | La riga in basso diceva "scegli questo file"; la finestra Apri si chiude e il Blocco note apre quel file |
+| 43 | Scrivere due righe nel Blocco note → Salva con nome. Nella casella compare un nome proposto: annotarlo. Scorciatoia, `rossi fatture`, Invio | La riga in basso diceva "il nome del file non cambia". La finestra Salva mostra `Clienti\Rossi\Fatture`. **Il nome proposto è identico a prima. Nessun file è stato salvato** |
+| 44 | Nella stessa finestra Salva cambiare il nome in `prova mia.txt`. Scorciatoia, `rossi contratti`, Invio | La cartella cambia; **nella casella c'è ancora `prova mia.txt`** |
+| 45 | Stessa finestra Salva: scorciatoia, `rossi credito`, Invio su un **file** esistente | La finestra va nella cartella di quel file. **Il nome nella casella non diventa quello del file esistente**; nessuna richiesta di sovrascrittura |
+| 46 | Annullare la finestra Salva e controllare le cartelle di prova in Esplora risorse | Nessun file nuovo, nessun file modificato |
+| 47 | In una finestra Apri o Salva: scorciatoia, una voce qualsiasi, **Ctrl+Invio** | Si apre Esplora risorse; la finestra dei file resta com'era |
+| 48 | Aprire la finestra Apri, premere la scorciatoia, poi chiudere la finestra Apri con il mouse lasciando aperta la ricerca; Invio su una cartella | Avviso vicino all'orologio: finestra non raggiungibile, percorso copiato. Nessun errore |
+| 49 | Avviare il Blocco note **come amministratore** → Apri → scorciatoia → Invio su una cartella | Stesso avviso: il percorso è copiato e si incolla con Ctrl+V |
+
+### 7.3 Per programma
+
+Per ognuno: aprire la finestra indicata, scorciatoia, due parole, Invio. Annotare in `docs/compatibility.md` che cosa diceva la riga in basso e che cosa è successo.
+
+| # | Programma e punto di partenza | Risultato atteso |
+|---|---|---|
+| 50 | **Outlook classico**: nuovo messaggio → Allega file → Sfoglia questo PC. Invio su un file | Il file risulta allegato al messaggio |
+| 51 | **Outlook classico**: stessa finestra, Invio su una cartella | La finestra va nella cartella; si sceglie il file a mano |
+| 52 | **Nuovo Outlook**: nuovo messaggio → Allega → Sfoglia questo computer. Invio su un file | Il file risulta allegato |
+| 53 | **Word**: File → Apri → Sfoglia. Invio su una cartella, poi su un `.docx` | Cartella: la finestra ci va. File: Word lo apre |
+| 54 | **Word**: File → Salva con nome → Sfoglia. Invio su una cartella | La cartella cambia; **il nome del documento proposto è identico a prima** |
+| 55 | **Excel**: come 53 e 54 | Come 53 e 54 |
+| 56 | **Edge** e **Chrome**: una pagina con un pulsante "Scegli file". Invio su un file | Il nome del file compare accanto al pulsante |
+| 57 | **Edge** o **Chrome**: Ctrl+S su una pagina (Salva con nome). Invio su una cartella | La cartella cambia; il nome proposto è identico a prima |
+| 58 | **Gmail in Chrome**: nuovo messaggio → icona della graffetta. Invio su un file | Il file compare tra gli allegati del messaggio |
+| 59 | **Gmail in Edge**: come 58 | Come 58 |
+| 60 | **Gmail in Firefox**: come 58 | Come 58. Firefox può usare una finestra diversa: se non viene riconosciuta, usare `--watch` (7.1) |
+| 61 | Una finestra del browser che accetta **più file** (la graffetta di Gmail li accetta): Invio su un file | Viene allegato quel file. Per allegarne diversi in una volta: trascinamento (7.4) |
+| 62 | Un programma con "Scegli cartella" (per esempio le impostazioni di download del browser): Invio su una cartella | La riga in basso dice che il percorso verrà copiato; avviso vicino all'orologio; Ctrl+V nella finestra incolla il percorso |
+
+In Gmail, "Inserisci file utilizzando Drive" non apre una finestra di Windows ma una pagina dentro il browser: FolderLeap non può agire lì, e non è un difetto da segnalare.
+
+### 7.4 Trascinamento
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 70 | Aprire una cartella vuota in Esplora risorse. Scorciatoia, cercare un file, trascinarlo nella cartella | Compare una **copia**. **L'originale è ancora al suo posto** |
+| 71 | Ripetere tenendo premuto Maiusc durante il trascinamento (in Esplora risorse significa "sposta") | Il cursore non permette lo spostamento, oppure viene fatta comunque una copia. **L'originale resta al suo posto in ogni caso** |
+| 72 | Cercare `rossi`, selezionare tre file con Ctrl+clic, trascinarne uno | Vengono copiati tutti e tre. Annotare se la selezione multipla regge all'inizio del trascinamento, o se ne parte uno solo |
+| 73 | Trascinare un file su un nuovo messaggio di **Outlook classico**, poi del **nuovo Outlook** | Il file risulta allegato |
+| 74 | Trascinare un file, poi tre file insieme, sulla finestra di composizione di **Gmail** (Chrome, Edge, Firefox) | I file risultano allegati |
+| 75 | Durante un trascinamento, passare sopra un'altra finestra e aspettare che venga in primo piano | La finestra di ricerca non sparisce a metà; sparisce dopo il rilascio |
+| 76 | Iniziare un trascinamento e premere Esc | Il trascinamento si annulla; la finestra di ricerca resta utilizzabile |
+| 77 | Trascinare una **cartella** | Non parte alcun trascinamento |
+| 78 | Selezionare tre righe (anche cartelle), Ctrl+C, poi Ctrl+V in una cartella di Esplora risorse | Vengono copiate tutte e tre; gli originali restano |
+| 79 | Con un archivio Google Drive: trascinare o copiare un file `.gdoc` o `.gsheet` | Avviso: i documenti Google sono solo collegamenti |
+
+---
+
+## 8. Da annotare
 
 - Errori o avvisi di compilazione, per intero.
 - I numeri del benchmark.
