@@ -6,6 +6,8 @@
 
 Ricerca istantanea di cartelle e file per Windows. Scrivi due parole e sei nella cartella giusta, da qualsiasi programma.
 
+![Allegare un file in Gmail: si apre la finestra dei file, due parole in FolderLeap, Invio, e la finestra è nella cartella giusta](docs/images/demo.gif)
+
 > **Stato: in sviluppo, già utilizzabile, nessuna release pubblicata.** Ricerca, icona vicino all'orologio, scorciatoia, impostazioni, finestre Apri e Salva e trascinamento funzionano su Windows 11. Le finestre dei file di vecchio tipo e quelle per scegliere una cartella non vengono comandate: FolderLeap copia il percorso, da incollare. Che cosa è stato provato e con quale programma è nella [tabella di compatibilità](docs/compatibility.md). La specifica è in [docs/spec.md](docs/spec.md), le istruzioni per compilare e provare in [docs/testing.md](docs/testing.md).
 
 ## Scaricare
