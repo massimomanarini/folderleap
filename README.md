@@ -4,9 +4,11 @@
 
 # FolderLeap
 
+**English** | [Italiano](README.it.md)
+
 Instant folder and file search for Windows. Type two words, land in the right folder, from any app.
 
-> **Status: early development, usable, no release yet.** Search, tray icon, hotkey, settings, Open dialogs and drag and drop work on Windows 11. Save dialogs are not driven yet: FolderLeap copies the folder path for you to paste. What has been tested with which program is in the [compatibility table](docs/compatibility.md). The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
+> **Status: early development, usable, no release yet.** Search, tray icon, hotkey, settings, Open dialogs and drag and drop work on Windows 11. Moving a Save dialog to a folder is implemented, with a method chosen from tests on real Windows 11 dialogs, but that part of the program has not been tried in everyday use yet. What has been tested with which program is in the [compatibility table](docs/compatibility.md). The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
 
 ## Download
 
@@ -30,9 +32,11 @@ rossi contracts   →   Clients › Rossi › Contracts
 - Search folders and files together, with words in any order
 - One or more archives: local disks, NAS, Google Drive, OneDrive, Dropbox
 - Jump straight to a folder, or pick a file, inside the standard Open dialog of any program (attach a file in Outlook or Gmail, for example)
+- Jump to a folder inside the standard Save dialog: the file name you are saving is never touched, and FolderLeap never presses Save
 - Drag files from the results into an email or another program: always a copy, never a move
 - Accent-insensitive and typo-tolerant
 - Read-only on your archives, fully local, no telemetry
+- No keyboard hook and no fake keyboard or mouse input: FolderLeap only sends window messages to the file dialog you asked it to move
 
 ## Built with
 

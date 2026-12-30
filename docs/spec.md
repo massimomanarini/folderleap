@@ -89,6 +89,7 @@ folderleap/
   FolderLeap.slnx        elenco dei progetti
   Directory.Build.props  impostazioni comuni a tutti i progetti
   README.md              in inglese
+  README.it.md           la stessa pagina in italiano: le due vanno aggiornate insieme
   LICENSE                Apache License 2.0
   NOTICE                 attribuzione all'autore, da mantenere in ogni redistribuzione
   src/
@@ -287,32 +288,27 @@ Prima di mostrarsi, il programma memorizza la finestra attiva.
 |---|---|---|
 | Finestra **Apri** | Ci si posiziona | Scrive il percorso completo e conferma: file scelto |
 | Finestra **Salva** | Ci si posiziona, **mantenendo il nome proposto** | Si posiziona nella sua cartella. **Non scrive mai il nome di un file esistente** |
-| Tipo incerto | Come Salva | Come Salva |
+| Tipo incerto (finestre di vecchio tipo) | Non viene pilotata: il percorso si copia | Come per la cartella, con la cartella che contiene il file |
 | Finestra **di scelta cartella** | Non viene pilotata: il percorso si copia negli appunti e un messaggio invita a incollarlo | Come per la cartella, con la cartella che contiene il file |
 | Qualsiasi altra | Apre in Esplora risorse | Apre il file |
 
 Nella finestra di ricerca la riga in basso dice sempre, in parole, che cosa farà Invio sulla voce selezionata: per esempio "Invio: vai alla cartella di questo file nella finestra dei file (il nome del file non cambia)". **Ctrl+Invio apre sempre in Esplora risorse**, anche quando la finestra di partenza è una finestra dei file.
 
-**Stato reale al 30/12/2026.** La prova su Windows 11 con `tools/FolderLeap.DialogCheck` ha dato questi risultati, che contano più di ogni ragionamento fatto prima:
+**Come funziona l'aggancio.** Due vie diverse, una per le finestre Apri e una per le finestre Salva, scelte con prove su Windows 11 (`tools/FolderLeap.DialogCheck`, 30/12/2026). Lo stato programma per programma è in `docs/compatibility.md`.
 
-| Finestra | Via usata | Risultato |
+| Finestra | Via | Perché |
 |---|---|---|
-| Apri, di nuovo tipo | Casella del nome + conferma | **Funziona**: riconosciuta, cartella cambiata e verificata sulla barra dell'indirizzo, casella com'era, file scelto e ricevuto dal programma |
-| Apri e Salva di vecchio tipo | Casella del nome + conferma | Funziona: cartella cambiata, finestra aperta, nome com'era |
-| **Salva, di nuovo tipo** | Casella del nome + conferma | **Sbagliato e pericoloso: la finestra si chiude con OK, cioè conferma il salvataggio.** Il testo scritto nella casella dall'esterno non viene considerato |
-| Salva, già nella cartella voluta | Nessuna azione | Corretto: nulla viene toccato |
-| Scelta cartella | – | Riconosciuta come tale |
+| **Apri**, di nuovo tipo | Casella del nome + pulsante di conferma | Provata due volte: cartella cambiata e verificata, casella com'era, file scelto e ricevuto dal programma |
+| **Salva**, di nuovo tipo | **Barra dell'indirizzo** | L'unica via che non può salvare. Provata in ogni caso utile, vedi sotto |
+| Incerta (vecchio tipo) | Nessuna: si copia il percorso | Apri e Salva sono indistinguibili, e non hanno barra dell'indirizzo |
+| Scelta cartella | Nessuna: si copia il percorso | Vedi in fondo |
 
-Conseguenze, in vigore nel programma:
-- **Le finestre Salva e quelle incerte non vengono pilotate.** Invio copia il percorso della cartella, e la riga in basso dice di incollarlo nella barra dell'indirizzo della finestra. Le righe "Finestra Salva" e "Tipo incerto" della tabella qui sopra descrivono l'obiettivo, non il comportamento di oggi.
-- Le finestre Apri di nuovo tipo vengono pilotate come descritto sotto.
-- Per le finestre Salva si sta provando un'altra via, che per costruzione non può salvare: **la barra dell'indirizzo** (più sotto). Resta chiusa nel programma finché la prova su finestre vere non indica una combinazione che funziona.
+**Che cosa è successo con la prima via sulle finestre Salva.** La prima stesura scriveva la cartella nella casella del nome e confermava, per tutte le finestre. Sulla finestra Salva di nuovo tipo, la prova ha dato: finestra chiusa con OK, e il programma ha ricevuto `Start\existing.txt`, cioè **il nome proposto nella cartella di partenza**. La finestra tiene per sé il nome e non considera il testo scritto nella casella dall'esterno: la conferma era a tutti gli effetti un "Salva". Le finestre simulate dei test non potevano accorgersene, perché davano per scontato che la finestra leggesse la casella. Da qui due regole:
 
-Che cosa abbia ricevuto il programma nel caso sbagliato (quale file, in quale cartella) non è ancora stato misurato: la nuova versione della prova lo stampa.
+- **Il pulsante di conferma non è raggiungibile per nulla che non sia una finestra Apri.** Non è un interruttore: la funzione che decide cosa fa Invio (`DialogPlanner.Plan`) produce quella via solo per le finestre Apri, e la procedura che la esegue (`DialogOperator`) rifiuta di partire per qualsiasi altro tipo di finestra, qualunque piano riceva. Un test prova entrambe le cose per ogni tipo di finestra.
+- **Ogni via nuova passa prima dalla prova su finestre vere.**
 
-**Come funziona l'aggancio.** Lo stato programma per programma è in `docs/compatibility.md`.
-
-*Riconoscimento.* Quando si preme la scorciatoia, prima di mostrarsi, il programma annota la finestra in primo piano e ne legge la struttura: classe della finestra, e classe e identificativo di ogni controllo. Mai il titolo né alcun testo, quindi la lingua di Windows e del programma non conta, e non ci sono regole per singoli programmi. La decisione sta in Core (`DialogClassifier`):
+*Riconoscimento.* Quando si preme la scorciatoia, prima di mostrarsi, il programma annota la finestra in primo piano e ne legge la struttura: classe della finestra, e classe e identificativo di ogni controllo. Mai il titolo né alcun testo, quindi la lingua di Windows e del programma non conta, e non ci sono regole per singoli programmi. La decisione sta in Core (`DialogClassifier`); le strutture qui sotto sono state confermate dalla prova.
 
 | Struttura | Esito |
 |---|---|
@@ -323,56 +319,58 @@ Che cosa abbia ricevuto il programma nel caso sbagliato (quale file, in quale ca
 | Finestra `#32770` di nuovo tipo con una sola casella di testo libera | Scelta cartella |
 | Ogni altra finestra, comprese le normali finestre di dialogo e i messaggi | Nessuna: Invio si comporta come sempre |
 
-"Apri" si assegna a una sola struttura, perché è l'unico caso in cui si scrive il nome di un file e si conferma. In ogni dubbio la risposta è "incerta", che vale come Salva. Questa tabella nasce da ciò che si sa delle finestre standard e va confermata sul campo: `tools/FolderLeap.DialogCheck` la verifica su finestre vere e, con `--watch`, descrive la finestra di qualsiasi programma.
+Per descrivere la finestra di un programma che non viene riconosciuta: `tools/FolderLeap.DialogCheck --watch`.
 
-*Azione.* Solo messaggi ordinari di Windows alla finestra, ciascuno con un tempo limite: leggere e scrivere il testo della casella del nome, e comunicare alla finestra che il suo pulsante di conferma è stato premuto. **Nessun tasto simulato, nessun clic a coordinate, nessun hook della tastiera** (per la scorciatoia basta `RegisterHotKey`): meno fragile e meno sospetto per gli antivirus. La procedura sta in Core (`DialogOperator`).
+*In comune alle due vie.* Solo messaggi ordinari di Windows alla finestra, ciascuno con un tempo limite. **Il programma non simula né tasti né mouse, e non installa alcun hook** (per la scorciatoia basta `RegisterHotKey`): nel codice dell'applicazione la funzione di Windows per simulare l'input non c'è proprio. Non si scrivono i percorsi che una finestra leggerebbe come comandi (con `*`, `?` o virgolette) né quelli oltre 259 caratteri: in quei casi il percorso si copia.
 
-Questa procedura oggi si applica solo alle finestre Apri di nuovo tipo. La regola che segue resta scritta nel codice e nei test, perché vale per qualunque finestra in cui si scriva nella casella del nome.
-
-**La regola su cui si regge tutto: nella casella non c'è mai un vero nome di file mentre una conferma inviata da FolderLeap può essere ancora in attesa.** Una finestra Salva agisce su ciò che trova nella casella nel momento in cui gestisce la conferma: se il nome proposto tornasse al suo posto troppo presto, FolderLeap avrebbe premuto "Salva". Da qui i passi, in quest'ordine:
-
-1. **Se la finestra mostra già la cartella voluta, non si scrive e non si conferma nulla.** È il caso più frequente, ed è anche quello in cui un errore costerebbe di più.
-2. **Si legge e si conserva il testo della casella del nome.** Se non si riesce a leggerlo non si scrive nulla.
-3. **Una cartella si scrive sempre con la barra finale** (`...\Contratti\`), dopo aver controllato che esista. Un testo così può solo far cambiare cartella, in qualunque momento venga letto.
-4. **La conferma viene inviata e attesa**, fino a 20 secondi: FolderLeap prosegue solo quando la finestra ha finito di gestirla. Non viene "accodata": una conferma accodata verrebbe gestita in un momento qualsiasi, anche dopo.
-5. **Solo a conferma gestita si rimette nella casella il testo di prima.** Poi si guarda la barra dell'indirizzo, per al massimo 3 secondi, solo per dire se lo spostamento è verificato; si aspetta un momento e si ricontrolla la casella, perché alcune finestre la riscrivono mentre finiscono di caricare la cartella. Vale anche se l'utente aveva già modificato il nome.
-6. **Se la finestra non risponde in tempo, la casella non si tocca più**: resta il percorso della cartella, e l'utente viene avvisato di guardare la finestra e riscrivere il nome. Nessun segno successivo vale come prova: la barra dell'indirizzo che cambia o la casella che cambia potrebbero essere opera dell'utente mentre la conferma è ancora in attesa.
-7. Un file si scrive solo in una finestra riconosciuta come Apri: percorso completo, conferma, e la finestra si chiude.
-
-Non si scrivono nella casella i percorsi che una finestra leggerebbe come comandi (con `*`, `?` o virgolette) né quelli oltre 259 caratteri: in quei casi il percorso si copia.
-
-La procedura è provata con finestre simulate che hanno una coda di messaggi: la conferma può essere gestita subito, tardi, dopo il tempo limite o mai, e in 5.000 combinazioni casuali una finestra Salva o incerta non deve mai gestire una conferma con un nome di file nella casella. **Le finestre simulate però non bastavano**: davano per scontato che la finestra leggesse la casella, e la finestra Salva vera non lo fa. È il motivo per cui ogni via nuova passa prima dalla prova su Windows.
-
-*La via della barra dell'indirizzo (in prova).* La finestra si sposta scrivendo la cartella nella barra dell'indirizzo e premendo Invio lì. **La casella del nome non viene mai scritta e il pulsante di conferma non viene mai premuto**: il nome proposto, o quello scritto dall'utente, non entra nell'operazione. Il caso peggiore è che la finestra non si sposti. La procedura è in Core (`AddressBarOperator`):
+*Finestre Salva: la barra dell'indirizzo* (`AddressBarOperator`). La finestra si sposta scrivendo la cartella nella barra dell'indirizzo e premendo Invio lì. **La casella del nome non viene mai scritta e nessun pulsante viene premuto**: il nome proposto, o quello scritto dall'utente, non entra nell'operazione. Il caso peggiore è che la finestra non si sposti.
 
 1. Se la finestra mostra già la cartella, non si fa nulla.
-2. Si legge il nome, solo per poter controllare alla fine che non sia cambiato.
-3. Si chiede alla barra di diventare una casella di testo, e si aspetta che la casella compaia (normalmente la barra mostra il percorso come pulsanti, e la casella non esiste).
-4. Si scrive la cartella nella casella e si rilegge.
-5. Invio nella casella dell'indirizzo, e solo lì.
-6. Si aspetta che la barra mostri la cartella; si controlla che il nome sia quello di prima. Se è cambiato lo si segnala, senza "ripararlo": scrivere nella casella del nome è proprio ciò che questa via evita.
+2. Si legge il nome, solo per poter controllare alla fine che non sia cambiato. Se non si riesce a leggerlo non si comincia.
+3. Si chiede alla barra di diventare una casella di testo: il tasto F4 inviato come messaggio alla finestra. Normalmente la barra mostra il percorso come pulsanti e la casella non esiste: si aspetta che compaia.
+4. Si scrive la cartella nella casella dell'indirizzo e si rilegge.
+5. **Invio viene consegnato direttamente alla casella dell'indirizzo, e solo a quella.** Il tasto è gestito dalla casella stessa e non passa dalla gestione dei tasti della finestra, che è il punto in cui Invio significherebbe "premi Salva".
+6. Si aspetta che la barra mostri la cartella. Si controlla che il nome sia quello di prima; se non lo è lo si segnala, senza "ripararlo".
+7. Se un passo non riesce: Esc alla casella dell'indirizzo, se è stata aperta da FolderLeap; il percorso si copia; un avviso dice come finire a mano.
 
-Ci sono più modi di fare i passi 3 e 5, e nessuno è stato ancora provato:
+Invio su un file porta la finestra nella cartella di quel file, con la stessa procedura.
 
-| Passo | Modi in prova |
+La scelta è il risultato di 18 combinazioni provate su finestre Salva vere, con il nome proposto già esistente nella cartella di arrivo (così un salvataggio si sarebbe visto):
+
+| Modo | Esito |
 |---|---|
-| Attivare la barra | Tasto F4 come messaggio alla finestra, o al controllo che ha il fuoco; pressione del mouse come messaggio alla barra stessa; tasti veri simulati (Ctrl+L, Alt+D, F4) |
-| Invio | Consegnato direttamente alla casella dell'indirizzo; accodato alla casella; tasto vero simulato |
+| Attivare con F4 come messaggio (alla finestra, o al controllo con il fuoco) | Funziona |
+| Attivare con tasti veri simulati Ctrl+L o F4 | Funziona, ma non serve |
+| Attivare con Alt+D simulato | Non funziona |
+| Attivare con messaggi del mouse sulla barra | Non funziona |
+| Invio consegnato alla casella, accodato alla casella, o simulato | Funzionano tutti e tre |
 
-Il modo preferito per Invio è la consegna diretta alla casella: il tasto non passa dalla gestione dei tasti della finestra, che è il punto in cui Invio significa "premi il pulsante predefinito". Gli altri due si usano solo se il fuoco è nella casella dell'indirizzo, controllato un attimo prima. **I tasti veri simulati sono ammessi solo qui, solo se la finestra verificata è in primo piano, e solo se i modi senza tasti non funzionano**: in ogni altro caso si rinuncia e si copia il percorso. La prova esegue tutte le combinazioni su finestre Salva vere e stampa una tabella; il programma userà una sola combinazione, quella che la tabella indicherà, per tutte le finestre in cui serve.
+Tra le combinazioni riuscite è stata presa l'unica che non simula nulla e in cui Invio non può arrivare altrove: F4 come messaggio, Invio consegnato alla casella. Con questa: nome già esistente nella cartella di arrivo, nome nuovo, finestra già nella cartella, e finestra Apri hanno dato tutti finestra spostata, ancora aperta, nome identico, nessun messaggio, e il programma ha ricevuto "Annulla". Sulle finestre Salva di vecchio tipo la barra non esiste: la finestra non si sposta e resta intatta. Le altre combinazioni restano solo nello strumento di prova (`--bench`).
+
+*Finestre Apri: casella del nome e conferma* (`DialogOperator`). Qui la conferma è ciò che l'utente vuole: aprire quel file, o entrare in quella cartella.
+
+1. Se la finestra mostra già la cartella voluta, non si scrive e non si conferma nulla.
+2. Si legge e si conserva il testo della casella del nome. Se non si riesce a leggerlo non si scrive nulla.
+3. Una cartella si scrive sempre con la barra finale (`...\Contratti\`), dopo aver controllato che esista; un file con il percorso completo.
+4. La conferma viene inviata e attesa, fino a 20 secondi: si prosegue solo quando la finestra ha finito di gestirla.
+5. Per una cartella, solo a conferma gestita si rimette nella casella il testo di prima; poi si guarda la barra dell'indirizzo, si aspetta un momento e si ricontrolla la casella. Per un file, la finestra si chiude.
+6. Se la finestra non risponde in tempo, la casella non si tocca più e l'utente viene avvisato.
+
+La regola dietro i passi 4-6: **nella casella non si rimette nulla mentre una conferma inviata da FolderLeap può essere ancora in attesa.** È provata con finestre simulate che hanno una coda di messaggi (conferma gestita subito, tardi, dopo il tempo limite, mai) e con 5.000 combinazioni casuali.
 
 *Quando qualcosa non va.* La finestra di ricerca a quel punto è già nascosta, quindi l'avviso compare vicino all'orologio.
 
 | Situazione | Cosa succede |
 |---|---|
 | Finestra chiusa nel frattempo, programma che non risponde, programma avviato come amministratore (Windows rifiuta i messaggi) | Non si tocca nulla. Percorso copiato negli appunti, avviso |
-| La finestra non accetta il percorso, o la conferma di sicuro non le è arrivata | Si rimette il testo di prima. Percorso copiato, avviso |
-| La conferma è stata gestita e la finestra mostra un suo messaggio | Si rimette il testo di prima sotto il messaggio, che resta all'utente. Percorso copiato, avviso |
-| **Nessuna risposta alla conferma entro il tempo limite** (finestra lenta, oppure ferma su un suo messaggio) | **La casella resta com'è, con il percorso della cartella.** Avviso: guardare la finestra e riscrivere il nome prima di salvare |
-| Non si riesce a rimettere il nome com'era | Avviso esplicito: controllare il nome prima di salvare |
-| La finestra si chiude quando doveva solo cambiare cartella | Avviso esplicito. Non dovrebbe poter accadere, per la barra finale; se accade va segnalato |
+| Finestra Salva: la barra non si attiva, o la finestra non si sposta | Esc alla casella dell'indirizzo se era stata aperta. Percorso copiato; l'avviso dice di incollarlo nella barra dell'indirizzo. **Il nome non è stato toccato** |
+| Finestra Salva: dopo lo spostamento la casella del nome non mostra più ciò che mostrava | Avviso esplicito: controllare il nome prima di salvare. FolderLeap non lo riscrive |
+| Finestra Apri: il percorso non viene accettato, o la conferma di sicuro non è arrivata | Si rimette il testo di prima. Percorso copiato, avviso |
+| Finestra Apri: nessuna risposta alla conferma entro il tempo limite | La casella resta com'è. Avviso: guardare la finestra |
+| La finestra risponde con un suo messaggio | Il messaggio resta all'utente. Percorso copiato, avviso |
+| La finestra si chiude quando doveva solo cambiare cartella | Avviso esplicito. Va segnalato |
 
-**Finestre di scelta cartella.** Non vengono pilotate. Scrivere un percorso e confermare, lì, non sposta la vista: sceglie la cartella e chiude la finestra, cioè conferma al posto dell'utente. Finché non è provato su finestre vere, FolderLeap copia il percorso e lascia incollare e confermare all'utente.
+**Finestre di scelta cartella.** Non vengono pilotate: FolderLeap copia il percorso e lascia incollare e confermare all'utente. La via della casella del nome, lì, sceglierebbe la cartella e chiuderebbe la finestra al posto dell'utente. La via della barra dell'indirizzo potrebbe andare bene anche qui: la prova automatica la tenta a ogni esecuzione come esperimento, e la decisione si prenderà sui risultati.
 
 ### 6.3 bis Trascinamento e selezione multipla
 - Con Ctrl o Maiusc e il mouse si selezionano più righe; le frecce tornano a una riga sola.
@@ -515,7 +513,7 @@ Obiettivi da verificare, non misure.
 | 1 | Core: indice, ricerca, test, benchmark | Tutti i test dell'Appendice B passano | **Fatta e provata** (Linux) |
 | 2 | Scansione, più archivi, indice salvato, aggiornamento | Scollegando un archivio il suo indice resta e gli altri continuano ad aggiornarsi | **Fatta e provata** (Linux, con cartelle temporanee). Da ripetere su Windows e su archivi veri |
 | 3 | Finestra, tray, scorciatoia, impostazioni, apertura in Esplora risorse, copia | **Prima versione usabile: farla provare qui** | **Compilata e avviata su Windows** dal titolare il 30/12/2026 (SDK 10.0.405): funziona, la ricerca è veloce. I controlli di `docs/testing.md` non sono ancora stati riportati uno per uno |
-| 4 | Trascinamento e aggancio Apri/Salva | Tabella di compatibilità compilata; il nome proposto in Salva non cambia mai | **In corso, compilata e provata in parte su Windows 11 il 30/12/2026.** Finestre Apri: la prova automatica passa, e il titolare ha riferito che finestre Apri e trascinamento funzionano (senza l'elenco dei programmi: la tabella di compatibilità resta da compilare). Finestre Salva: la prima via confermava il salvataggio, quindi **non vengono pilotate** (il percorso si copia) finché la via della barra dell'indirizzo non è provata su finestre vere (6.3) |
+| 4 | Trascinamento e aggancio Apri/Salva | Tabella di compatibilità compilata; il nome proposto in Salva non cambia mai | **In corso.** Finestre Apri e trascinamento: provati su Windows 11 (la prova automatica passa; il titolare ha riferito che funzionano, senza l'elenco dei programmi). Finestre Salva: via della barra dell'indirizzo scelta con le prove del 30/12/2026 e collegata al programma; **il collegamento nel programma non è ancora stato compilato né provato**. Tabella di compatibilità da compilare |
 | 5 | Uso recente, precaricamento, cartella di appoggio | Obiettivi della sezione 8 misurati su un PC reale | Da fare |
 | 6 | Distribuzione: installer, firma, aggiornamenti, README | Installazione pulita su un PC senza strumenti di sviluppo | **Iniziata.** Scritti l'installer per utente (Inno Setup), lo script che crea i pacchetti e i flussi di compilazione e rilascio su GitHub, con prova automatica dell'installer: **da verificare con la prima esecuzione di CI**, vedi `docs/releasing.md`. Mancano firma del codice e aggiornamenti automatici |
 

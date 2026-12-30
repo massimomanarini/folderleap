@@ -16,7 +16,7 @@ Sistema su cui il programma è stato avviato finora: Windows 11. **Windows 10 no
 | Dove | Data | Esito | Note |
 |---|---|---|---|
 | GitHub Actions, `windows-latest` | | | |
-| PC del titolare, Windows 11 | 30/12/2026 | in parte | Prima versione della prova. Dettaglio qui sotto |
+| PC del titolare, Windows 11 | 30/12/2026 | vedi dettaglio | Due esecuzioni: la prima versione della prova e quella con le 18 combinazioni. La versione attuale (controllo regolare) non è ancora stata eseguita |
 
 Dettaglio della prova del 30/12/2026 (finestre aperte dalla prova stessa, non da programmi reali):
 
@@ -28,11 +28,15 @@ Dettaglio della prova del 30/12/2026 (finestre aperte dalla prova stessa, non da
 | **Salva, di nuovo tipo, da spostare** | Casella del nome + conferma | **no: salvataggio confermato** | La finestra si è chiusa con OK in tutti e tre i casi provati, anche con un nome già esistente nella cartella di arrivo e senza domanda di sovrascrittura. Via abbandonata |
 | Salva, di nuovo tipo, già nella cartella voluta | Nessuna azione | ok | Nulla toccato, finestra aperta, nessun messaggio |
 | Scelta cartella | – | ok | Riconosciuta come scelta cartella |
-| Salva, di nuovo tipo | Barra dell'indirizzo | | Da provare: 18 combinazioni nella seconda versione della prova |
+| **Salva, di nuovo tipo, da spostare** | Casella del nome + conferma (seconda prova, con stampa del file) | **no: salvataggio confermato** | Il programma ha ricevuto OK e il file `Start\existing.txt`: il nome proposto, nella cartella di partenza. La finestra non considera il testo scritto nella casella |
+| Salva, di nuovo tipo | **Barra dell'indirizzo: F4 come messaggio + Invio consegnato alla casella dell'indirizzo** | **ok** | Nome già esistente nella cartella di arrivo, nome nuovo, già nella cartella: finestra spostata, ancora aperta, nome identico, nessun messaggio, il programma ha ricevuto Annulla. È la via usata dal programma |
+| Apri, di nuovo tipo | Barra dell'indirizzo, stessa combinazione | ok | Spostata, aperta, casella com'era |
+| Salva, di vecchio tipo | Barra dell'indirizzo, stessa combinazione | non si sposta | Non ha la casella dell'indirizzo: resta intatta. Il programma su queste finestre copia il percorso |
+| Salva, di nuovo tipo | Barra dell'indirizzo, altre 17 combinazioni | vedi nota | Funzionano anche: F4 come messaggio al controllo con il fuoco; tasti simulati Ctrl+L e F4; Invio accodato o simulato. Non funzionano: Alt+D simulato, messaggi del mouse sulla barra. Nessuna combinazione ha chiuso la finestra o cambiato il nome |
 
 Nota di lettura: nella prima versione alcuni controlli sul nome risultavano falliti solo perché Windows nascondeva le estensioni ("Proposed name" invece di "Proposed name.txt"). Erano falsi allarmi; la prova ora confronta con il testo letto all'inizio.
 
-In seguito a questa prova, **nelle finestre Salva e in quelle incerte il programma non agisce**: copia il percorso.
+In seguito a queste prove: **nelle finestre Salva di nuovo tipo il programma si sposta attraverso la barra dell'indirizzo**, senza mai scrivere nella casella del nome né premere pulsanti; nelle finestre incerte (vecchio tipo) e in quelle di scelta cartella copia il percorso. Il collegamento di questa via nel programma è stato scritto dopo le prove e **non è ancora stato provato**: le righe della sezione 3 restano vuote.
 
 ## 2. Finestre Apri
 

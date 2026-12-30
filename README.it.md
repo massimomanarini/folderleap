@@ -6,7 +6,7 @@
 
 Ricerca istantanea di cartelle e file per Windows. Scrivi due parole e sei nella cartella giusta, da qualsiasi programma.
 
-> **Stato: in sviluppo, già utilizzabile, nessuna release pubblicata.** Ricerca, icona vicino all'orologio, scorciatoia, impostazioni, finestre Apri e trascinamento funzionano su Windows 11. Le finestre Salva non vengono ancora comandate: FolderLeap copia il percorso della cartella, da incollare. Che cosa è stato provato e con quale programma è nella [tabella di compatibilità](docs/compatibility.md). La specifica è in [docs/spec.md](docs/spec.md), le istruzioni per compilare e provare in [docs/testing.md](docs/testing.md).
+> **Stato: in sviluppo, già utilizzabile, nessuna release pubblicata.** Ricerca, icona vicino all'orologio, scorciatoia, impostazioni, finestre Apri e trascinamento funzionano su Windows 11. Lo spostamento delle finestre Salva è realizzato, con un metodo scelto in base a prove su finestre vere di Windows 11, ma non è ancora stato provato nell'uso di tutti i giorni. Che cosa è stato provato e con quale programma è nella [tabella di compatibilità](docs/compatibility.md). La specifica è in [docs/spec.md](docs/spec.md), le istruzioni per compilare e provare in [docs/testing.md](docs/testing.md).
 
 ## Scaricare
 
@@ -30,9 +30,11 @@ rossi contratti   →   Clienti › Rossi › Contratti
 - Cerca insieme cartelle e file, con le parole in qualsiasi ordine
 - Uno o più archivi: dischi locali, NAS, Google Drive, OneDrive, Dropbox
 - Salta direttamente a una cartella, o sceglie un file, dentro la finestra Apri standard di qualsiasi programma (per esempio per allegare un file in Outlook o Gmail)
+- Salta a una cartella dentro la finestra Salva standard: il nome del file che stai salvando non viene mai toccato, e FolderLeap non preme mai Salva
 - Trascina i file dai risultati in una mail o in un altro programma: sempre una copia, mai uno spostamento
 - Ignora gli accenti e tollera gli errori di battitura
 - Sola lettura sui tuoi archivi, tutto in locale, nessuna telemetria
+- Nessun controllo della tastiera e nessun input finto di tastiera o mouse: FolderLeap invia solo messaggi alla finestra dei file che gli hai chiesto di spostare
 
 ## Com'è fatto
 

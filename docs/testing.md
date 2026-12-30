@@ -9,7 +9,7 @@ Guida pratica per chi ha un PC Windows 11 con l'SDK di .NET 10 e vuole verificar
 | `FolderLeap.Core` (ricerca, scansione, indice salvato, aggiornamento, testi) | Compilato ed eseguito su Linux: tutti i test passati, 1 saltato |
 | Benchmark | Eseguito su Linux |
 | `FolderLeap.App` (finestra, tray, scorciatoia, impostazioni, icona) | Scritto su Linux, dove non si può compilare. **Compilato e avviato su Windows il 30/12/2026**: funziona. I controlli della sezione 6 non sono ancora stati riportati uno per uno |
-| Finestre Apri/Salva e trascinamento (tappa 4) | Regole e procedura provate in Core su Linux con finestre simulate. Finestre Apri provate su Windows 11 il 30/12/2026: funzionano. **Le finestre Salva non vengono comandate**: nella prova la finestra Salva moderna confermava il salvataggio, quindi FolderLeap copia solo il percorso. I controlli 43-45c della sezione 7 valgono quando questa parte sarà riattivata |
+| Finestre Apri/Salva e trascinamento (tappa 4) | Regole e procedure provate in Core su Linux con finestre simulate. Finestre Apri provate su Windows 11 il 30/12/2026: funzionano. Finestre Salva: la via della barra dell'indirizzo è stata scelta con la prova automatica dello stesso giorno (ha funzionato in tutti i casi provati); **il suo collegamento nel programma non è ancora stato compilato né provato**: vedi la sezione 7 |
 
 Se un comando dà errore, copiare l'intero messaggio: serve così com'è per correggere.
 
@@ -52,7 +52,7 @@ dotnet run -c Release --project tests/FolderLeap.Core.Tests
 **Atteso:** una riga `PASS` per ogni test e in fondo qualcosa come
 
 ```
-162 passed, 0 failed, 1 skipped, 6.8 s
+161 passed, 0 failed, 1 skipped, 6.5 s
 ```
 
 - Conta `0 failed`. Con un test fallito compare `FAIL`, il motivo, e in fondo l'elenco `FAILED: ...`.
@@ -238,26 +238,25 @@ Le finestre Apri sono state provate su Windows 11; per le finestre Salva oggi il
 dotnet run -c Release --project tools/FolderLeap.DialogCheck
 ```
 
-**Non toccare mouse e tastiera per circa tre minuti**, finché non compare il riepilogo: la prova apre e chiude da sola una trentina di finestre, e alcune varianti usano tasti simulati che finirebbero nella finestra sbagliata. Tutto avviene in una cartella temporanea che viene cancellata alla fine; nulla viene salvato.
+**Non toccare mouse e tastiera per circa un minuto**, finché non compare il riepilogo: la prova apre e chiude da sola una decina di finestre. Tutto avviene in una cartella temporanea che viene cancellata alla fine; nulla viene salvato.
 
-Fa tre cose:
-1. **Finestra Apri**, con la via che il programma usa oggi. Deve passare.
-2. **Finestra Salva con la vecchia via** (cartella nella casella del nome e conferma), che il 30/12/2026 ha confermato il salvataggio. Serve solo a vedere che cosa riceve il programma: quale file, in quale cartella.
-3. **Finestra Salva attraverso la barra dell'indirizzo**: ogni combinazione di "attivare la barra" e "premere Invio" su una finestra nuova, con il nome proposto che esiste già nella cartella di arrivo.
+Che cosa controlla:
+1. **Finestra Apri**, con la casella del nome e la conferma: come fa il programma. Deve passare.
+2. **Finestra Salva**, con la barra dell'indirizzo: come fa il programma. Deve passare in tutti questi casi: nome proposto che esiste già nella cartella di arrivo; nome nuovo; finestra già nella cartella voluta; nome modificato dall'utente prima di spostarsi; cartella con accenti e spazi e percorso lungo quasi quanto il massimo; cartella che non esiste (non deve spostarsi, e non deve fare danni). In ogni caso: finestra ancora aperta, nome identico, e il programma riceve "Cancel".
+3. **Finestra Salva di vecchio tipo**: deve essere lasciata stare.
+4. **Finestra di scelta cartella attraverso la barra dell'indirizzo**: è un esperimento, riportato nel riepilogo ma mai contato come errore.
 
-**Che cosa copiare:** tutto ciò che viene dopo la riga `SUMMARY (copy from here)`. È una tabella corta, una riga per combinazione, con `GOOD` dove la finestra si è spostata, è rimasta aperta, ha tenuto il nome, non ha mostrato messaggi e il programma ha ricevuto "Cancel". Da quella tabella si decide quale via usare nel programma.
+**Atteso:** in fondo `0 failed`. **Che cosa copiare:** tutto ciò che viene dopo la riga `SUMMARY (copy from here)`: una riga per caso, con `ok` o `FAIL`.
 
 Opzioni:
 
 ```powershell
-dotnet run -c Release --project tools/FolderLeap.DialogCheck -- --all         # anche finestre di vecchio tipo e scelta cartella
+dotnet run -c Release --project tools/FolderLeap.DialogCheck -- --bench       # anche le 18 combinazioni provate il 30/12/2026 (tre minuti in più, usa tasti simulati)
 dotnet run -c Release --project tools/FolderLeap.DialogCheck -- --structure   # stampa anche la struttura di ogni finestra
 dotnet run -c Release --project tools/FolderLeap.DialogCheck -- --watch       # descrive la finestra in primo piano tra 5 secondi
 ```
 
-`--watch` serve quando la finestra di un programma non viene riconosciuta: stampa solo classi e numeri, nessun titolo e nessun nome di file.
-
-**Fino a nuova indicazione, nelle finestre Salva il programma non si sposta da solo**: Invio copia il percorso e la riga in basso dice di incollarlo nella barra dell'indirizzo. I controlli 43-45c qui sotto descrivono l'obiettivo e vanno rifatti quando la via della barra dell'indirizzo sarà attivata; oggi l'atteso, in una finestra Salva, è: percorso copiato, finestra non toccata, nome identico.
+`--watch` serve quando la finestra di un programma non viene riconosciuta: stampa solo classi e numeri, nessun titolo e nessun nome di file. `--bench` non serve più per l'uso normale: le combinazioni diverse da quella scelta esistono solo nello strumento di prova, non nel programma.
 
 ### 7.2 Blocco note (il caso base)
 
@@ -266,11 +265,13 @@ dotnet run -c Release --project tools/FolderLeap.DialogCheck -- --watch       # 
 | 40 | Blocco note → File → Apri. Con la finestra Apri in primo piano premere la scorciatoia, scrivere `rossi contratti` | La riga in basso dice "Invio: vai a questa cartella nella finestra Apri" |
 | 41 | Invio sulla cartella | La finestra di ricerca sparisce; la finestra Apri mostra `Clienti\Rossi\Contratti`; la casella "Nome file" è come prima |
 | 42 | Di nuovo la scorciatoia, `rossi credito`, Invio sul file `.pdf` (meglio provare con un `.txt` creato apposta) | La riga in basso diceva "scegli questo file"; la finestra Apri si chiude e il Blocco note apre quel file |
-| 43 | Scrivere due righe nel Blocco note → Salva con nome. Nella casella compare un nome proposto: annotarlo. Scorciatoia, `rossi fatture`, Invio | La riga in basso diceva "il nome del file non cambia". La finestra Salva mostra `Clienti\Rossi\Fatture`. **Il nome proposto è identico a prima. Nessun file è stato salvato** |
-| 44 | Nella stessa finestra Salva cambiare il nome in `prova mia.txt`. Scorciatoia, `rossi contratti`, Invio | La cartella cambia; **nella casella c'è ancora `prova mia.txt`** |
-| 45 | Stessa finestra Salva: scorciatoia, `rossi credito`, Invio su un **file** esistente | La finestra va nella cartella di quel file. **Il nome nella casella non diventa quello del file esistente**; nessuna richiesta di sovrascrittura |
+| 43 | Scrivere due righe nel Blocco note → Salva con nome. Nella casella compare un nome proposto: annotarlo. Scorciatoia, `rossi fatture`, Invio | La riga in basso diceva "vai a questa cartella nella finestra Salva (il nome del file non cambia)". La finestra Salva mostra `Clienti\Rossi\Fatture`. **Il nome proposto è identico a prima. La finestra è ancora aperta: nessun file è stato salvato** |
+| 44 | Nella stessa finestra Salva cambiare il nome in `prova mia.txt`. Scorciatoia, `rossi contratti`, Invio | La cartella cambia; **nella casella c'è ancora `prova mia.txt`**; la finestra è ancora aperta |
+| 45 | Stessa finestra Salva: scorciatoia, `rossi credito`, Invio su un **file** esistente | La riga in basso diceva "vai alla cartella di questo file". La finestra va nella cartella di quel file. **Il nome nella casella non diventa quello del file esistente**; nessuna richiesta di sovrascrittura; finestra ancora aperta |
 | 45b | Salva con nome, andare a mano in `Clienti\Rossi\Contratti` e scrivere come nome quello di un file che lì **esiste già**. Scorciatoia, `rossi contratti`, Invio sulla stessa cartella in cui si è già | Non succede nulla nella finestra: resta aperta, il nome è identico, **nessuna domanda di sovrascrittura, nessun salvataggio** |
-| 45c | Stessa finestra, stesso nome esistente, ma partendo da un'altra cartella: Invio su `Clienti\Rossi\Contratti` | La cartella cambia, il nome è identico, **nessuna domanda di sovrascrittura, nessun salvataggio**. Aspettare cinque secondi e ricontrollare |
+| 45c | Stessa finestra, stesso nome esistente, ma partendo da un'altra cartella: Invio su `Clienti\Rossi\Contratti` | La cartella cambia, il nome è identico, la finestra resta aperta, **nessuna domanda di sovrascrittura, nessun salvataggio**. Aspettare cinque secondi e ricontrollare. È il caso che con la prima via salvava: se qui la finestra si chiude, fermarsi e segnalarlo subito |
+| 45d | In una finestra Salva, fare clic nella barra dell'indirizzo in alto (diventa una casella di testo) e lasciarla così. Scorciatoia, una cartella, Invio | La finestra si sposta comunque, oppure compare l'avviso con il percorso copiato. In nessun caso il nome cambia o la finestra si chiude |
+| 45e | Un programma con una finestra di vecchio tipo, se capita (per riconoscerla: `--watch`, 7.1). Scorciatoia, una cartella, Invio | La riga in basso dice che il percorso verrà copiato; la finestra non viene toccata |
 | 46 | Annullare la finestra Salva e controllare le cartelle di prova in Esplora risorse | Nessun file nuovo, nessun file modificato |
 | 47 | In una finestra Apri o Salva: scorciatoia, una voce qualsiasi, **Ctrl+Invio** | Si apre Esplora risorse; la finestra dei file resta com'era |
 | 48 | Aprire la finestra Apri, premere la scorciatoia, poi chiudere la finestra Apri con il mouse lasciando aperta la ricerca; Invio su una cartella | Avviso vicino all'orologio: finestra non raggiungibile, percorso copiato. Nessun errore |
