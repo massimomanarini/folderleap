@@ -1,0 +1,57 @@
+<img src="docs/images/folderleap.png" width="96" alt="Icona di FolderLeap">
+
+[English](README.md) | **Italiano**
+
+# FolderLeap
+
+Ricerca istantanea di cartelle e file per Windows. Scrivi due parole e sei nella cartella giusta, da qualsiasi programma.
+
+> **Stato: in sviluppo, già utilizzabile, nessuna release pubblicata.** Ricerca, icona vicino all'orologio, scorciatoia, impostazioni, finestre Apri e trascinamento funzionano su Windows 11. Le finestre Salva non vengono ancora comandate: FolderLeap copia il percorso della cartella, da incollare. Che cosa è stato provato e con quale programma è nella [tabella di compatibilità](docs/compatibility.md). La specifica è in [docs/spec.md](docs/spec.md), le istruzioni per compilare e provare in [docs/testing.md](docs/testing.md).
+
+## Scaricare
+
+Installer e file zip si trovano nella [pagina delle release](https://github.com/massimomanarini/folderleap/releases). Se la pagina non elenca ancora nulla, non è stata pubblicata nessuna release: si può compilare dal codice, come spiegato in [Com'è fatto](#comè-fatto).
+
+- **Installer** (`FolderLeap-<versione>-setup.exe`): installa per l'utente corrente, senza permessi di amministratore.
+- **Zip** (`FolderLeap-<versione>-win-x64.zip`): il solo programma, funziona da qualsiasi cartella.
+
+Serve Windows a 64 bit, nient'altro da installare. FolderLeap è stato provato solo su Windows 11: su Windows 10 dovrebbe funzionare, ma non è stato provato. I file non hanno firma digitale, quindi al primo avvio Windows SmartScreen può mostrare un avviso ("Ulteriori informazioni", poi "Esegui comunque"). Ogni release include i codici di controllo SHA-256.
+
+## L'idea
+
+Se i tuoi file sono ordinati per cliente, pratica o progetto, ripeti lo stesso percorso decine di volte al giorno: Esplora risorse, unità, archivio, cliente, sottocartella, file. FolderLeap lo sostituisce con una scorciatoia e un paio di parole:
+
+```
+rossi contratti   →   Clienti › Rossi › Contratti
+```
+
+## Funzioni
+
+- Cerca insieme cartelle e file, con le parole in qualsiasi ordine
+- Uno o più archivi: dischi locali, NAS, Google Drive, OneDrive, Dropbox
+- Salta direttamente a una cartella, o sceglie un file, dentro la finestra Apri standard di qualsiasi programma (per esempio per allegare un file in Outlook o Gmail)
+- Trascina i file dai risultati in una mail o in un altro programma: sempre una copia, mai uno spostamento
+- Ignora gli accenti e tollera gli errori di battitura
+- Sola lettura sui tuoi archivi, tutto in locale, nessuna telemetria
+
+## Com'è fatto
+
+C# e .NET 10 (WinForms), senza alcuna dipendenza di terze parti: nessun pacchetto NuGet, nemmeno per i test.
+
+```
+dotnet run -c Release --project tests/FolderLeap.Core.Tests    # test (qualsiasi sistema)
+dotnet build -c Release                                        # tutto, solo su Windows
+```
+
+## Autore
+
+FolderLeap è progettato e curato da **Massimo Manarini**.
+
+- Email: [info@massimomanarini.it](mailto:info@massimomanarini.it)
+- LinkedIn: [linkedin.com/in/massimomanarini](https://www.linkedin.com/in/massimomanarini/)
+
+## Licenza
+
+Copyright 2026 Massimo Manarini. Distribuito con [licenza Apache 2.0](LICENSE).
+
+Puoi usare, modificare e ridistribuire FolderLeap, anche a scopo commerciale. Se ridistribuisci il programma o un'opera derivata, devi mantenere le note di copyright e includere l'attribuzione contenuta nel file [NOTICE](NOTICE).

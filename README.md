@@ -1,5 +1,7 @@
 <img src="docs/images/folderleap.png" width="96" alt="FolderLeap icon">
 
+**English** | [Italiano](README.it.md)
+
 # FolderLeap
 
 Instant folder and file search for Windows. Type two words, land in the right folder, from any app.
