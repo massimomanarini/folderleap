@@ -305,6 +305,39 @@ public static class LiveIndexTests
             Check.Equal(1, changed.Search("new", 5).Count, "and found");
         });
 
+        runner.Test("a folder is found by name in both parts: exactly first, then ignoring case, never a file", () =>
+        {
+            string[] names = ["alfa", "Beta", "beta", "BETA.txt", "Gamma", "gamma.txt", "delta", "Zeta"];
+            bool[] dirs = [true, true, true, false, true, false, false, true];
+            var sorted = names.Zip(dirs).OrderBy(p => p.First, Comparer<string>.Create(FolderTree.CompareNames)).ToArray();
+            var snapshot = new RootSnapshot("/m", DateTime.UnixEpoch, [.. sorted.Select(p => p.First)], [.. sorted.Select(_ => -1)], [.. sorted.Select(p => p.Second)]);
+            var large = ArchiveIndex.FromSnapshot("A", snapshot);
+            // The same content, but held in the small part: the archive folder is read again with one more file.
+            var tree = FolderTree.OverIndex(large);
+            var items = sorted.Select(p => new DirectoryItem(p.First, p.Second, false)).Append(new DirectoryItem("in pi\u00F9.txt", false, false)).ToList();
+            items.Sort(FolderTree.ByName);
+            tree.SetChildren(FolderTree.Root, items);
+            var small = large.Apply(tree.TakeChanges());
+            Check.True(small.ChangedFolders == 1 && large.ChangedFolders == 0, "one index with the folder in the large part, one with it in the small part");
+            foreach (var index in new[] { large, small })
+            {
+                string Found(string name) => index.FindChildFolder(ArchiveIndex.RootFolder, name) is >= 0 and var f ? index.NameOfFolder(f) : "-";
+                Check.Equal("alfa", Found("alfa"));
+                Check.Equal("Beta", Found("Beta"), "exact");
+                Check.Equal("beta", Found("beta"), "exact, though another name differs only by case");
+                Check.Equal("Beta", Found("BETA"), "ignoring case: the first of them");
+                Check.Equal("Gamma", Found("gamma"));
+                Check.Equal("Zeta", Found("zeta"));
+                Check.Equal("-", Found("delta"), "a file is not a folder");
+                Check.Equal("-", Found("gamma.txt"));
+                Check.Equal("-", Found("omega"));
+                Check.Equal("-", Found(""));
+                Check.Equal(-2, index.FindFolder(["BETA"]), "following a path wants the exact name");
+                Check.True(index.FindFolder(["beta"]) >= 0 && index.FindEntry(["delta"], false) >= 0 && index.FindEntry(["delta"], true) < 0, "entries by path");
+                Check.Equal(0, index.FindEntry([], true), "the archive folder itself");
+            }
+        });
+
         runner.Test("the index of an archive gives the results of the engine over plain lists", () =>
         {
             var random = new Random(11);

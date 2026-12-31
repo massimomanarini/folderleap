@@ -260,7 +260,7 @@ Con la cartella `FolderLeapProva` della sezione 6.
 
 | # | Cosa fare | Risultato atteso |
 |---|---|---|
-| 109 | Creare un file in `Clienti\Rossi\Contratti`, aspettare 3 secondi, cercarlo | Si trova. Nel log: `archive N: folder update Updated, folders 1, added 1, removed 0`: è stata riletta **una cartella**, non l'archivio |
+| 109 | Creare un file in `Clienti\Rossi\Contratti`, poi aprire la ricerca e cercarlo | Si trova, al più un attimo dopo che la finestra è comparsa (dalla 0.1.2 a finestra chiusa le modifiche si raccolgono soltanto: vedi la sezione 6 ter). Nel log: `archive N: folder update Updated, folders 1, added 1, removed 0`: è stata riletta **una cartella**, non l'archivio |
 | 110 | Con l'intero disco `C:\` tra gli archivi: creare e cancellare qualche file sul Desktop, poi guardare Gestione attività per un minuto | CPU del programma vicina a 0%, con brevi punte. Nel log qualche riga `folder update`, nessuna scansione completa in più |
 | 111 | **Google Drive**: da un altro PC o dal sito creare un file in una cartella. Su questo PC, senza toccare nulla per un minuto, cercare il nome del file | Annotare se si trova già (allora Drive manda le notifiche). Se non si trova: cercare il nome della **cartella**, aspettare due secondi, cercare di nuovo il file: deve trovarsi (la ricerca ha fatto rileggere la cartella). Annotare quale dei due casi: è la risposta a una domanda ancora aperta |
 | 112 | Cancellare `Clienti\Rossi` (più del 30% dell'archivio), cercare `rossi` | I risultati restano, e in basso c'è "sembrano mancare molti elementi": una sola cartella riletta non può togliere così tanto. Spariscono dopo uno o due F5 |
@@ -302,6 +302,66 @@ Una cartella che non risponde mai non si può provocare a mano: quel caso è cop
 |---|---|---|
 | 127 | Su un PC con la 0.1.0 già configurata e indicizzata: installare la 0.1.1 sopra, avviare, cercare subito | I risultati ci sono subito, dall'indice della 0.1.0. Archivi, scorciatoia e lingua sono quelli di prima; ogni archivio è su "Automatico" |
 | 128 | Gestione attività, con il programma fermo da un minuto e nessuna modifica in corso | CPU a 0% |
+
+---
+
+## 6 ter. Controlli manuali della versione 0.1.2: indice in due parti, riposo, esclusioni
+
+Come per la 0.1.1: **nessuna persona ha ancora visto funzionare nulla di ciò che segue**. È provato dai test di Core (su Linux e su Windows) e dall'avvio automatico del programma su GitHub, che crea un file e controlla che venga raccolto rileggendo la sua cartella, senza rifare l'indice. I controlli sono in ordine di importanza: i primi otto dicono se la versione fa ciò per cui è nata.
+
+Serve l'intero disco `C:\` tra gli archivi. Dove si parla di "Diagnostica" si intende Impostazioni → scheda Diagnostica: le prime righe dicono quanta memoria usa il programma, quanto tempo di processore ha consumato dall'avvio e se la finestra di ricerca è aperta o chiusa. Il log è `%LOCALAPPDATA%\FolderLeap\log.txt`.
+
+### Il programma riposa
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 130 | Con `C:\` indicizzato e la finestra di ricerca chiusa, usare il PC normalmente per dieci minuti (navigare, aprire documenti). Poi guardare Gestione attività → Dettagli → `FolderLeap.exe`, colonna "Tempo CPU", e la Diagnostica | La CPU del programma è **0% quasi sempre**, con una punta breve ogni tre minuti circa. Nella Diagnostica: `Search window: closed`, e `processor time since start` è una frazione piccola di un processore (attesa: sotto lo 0,5% lontano dalle scansioni complete). Annotare il numero |
+| 131 | Guardare il log dopo quei dieci minuti | Le righe `folder update` sono **poche, a distanza di minuti**, non una ogni dieci secondi come nella 0.1.1. **Nessuna** riga contiene `parts put together` |
+| 132 | Creare un file sul Desktop con un nome riconoscibile. Senza aspettare, premere la scorciatoia e scrivere il nome | La finestra compare **subito come sempre** (nessuna attesa). Il file compare nei risultati da solo, entro un secondo o due, senza premere nulla |
+| 133 | Con la finestra aperta su una ricerca, creare un altro file che corrisponde | Compare da solo entro 2-3 secondi, sotto la riga selezionata, senza spostarla (regola della sezione 6.1 della specifica) |
+| 134 | Diagnostica con la finestra di ricerca chiusa da qualche minuto: riga `change notifications` | `folders waiting` può essere maggiore di zero: sono le cartelle raccolte, in attesa di essere lette insieme. Dopo aver aperto e chiuso la ricerca torna a zero |
+
+### Un file nuovo non fa rifare l'indice
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 135 | Diagnostica dopo un'ora di uso normale: riga `changed since the index file was written` | Qualche migliaio di elementi in qualche decina o centinaio di cartelle; `parts of the index put together 0 times`, o un numero piccolo. Se dopo un'ora è già oltre 2 o 3, annotarlo: il limite va rivisto |
+| 136 | Cartella dei dati (`%LOCALAPPDATA%\FolderLeap`), dopo la stessa ora | `index-….bin` ha **la data dell'ultima scansione completa**, non di pochi minuti fa. Accanto c'è `changes-….bin`, molto più piccolo, con data recente |
+| 137 | Creare un file, cercarlo (si trova), uscire dal programma dal menu dell'icona, riavviarlo e cercarlo **subito** | Si trova subito, prima di qualsiasi scansione: ciò che era cambiato è stato salvato all'uscita e riletto all'avvio. Nel log: `loaded saved index, N entries, M of them from changes saved after it` con M maggiore di zero |
+| 138 | Rinominare una cartella grande (qualche migliaio di file), aprire la ricerca, cercare un file che contiene | Si trova nel nuovo percorso entro pochi secondi, e non più nel vecchio. Annotare quanto ci mette e se nel log compare `parts put together` |
+
+### Memoria
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 139 | Con `C:\` indicizzato, dieci minuti dopo l'avvio: Gestione attività → Dettagli → `FolderLeap.exe` → "Memoria (working set privato)", e la prima riga della Diagnostica | Annotare i due numeri e il numero di elementi. Attesa: **molto meno della 0.1.1 sullo stesso disco** (lì l'indice da solo occupava circa 190 byte per elemento, ora circa 90). Se si può, annotare lo stesso numero con la 0.1.1 prima di aggiornare: è il confronto che manca |
+| 140 | Subito dopo una scansione completa (Diagnostica → "Aggiorna ora"), e di nuovo cinque minuti dopo | Durante e subito dopo la scansione la memoria sale; **deve ridiscendere**. Annotare di quanto sale e a quanto torna |
+
+### Esclusioni
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 141 | Impostazioni, selezionare l'archivio `C:\` che c'era già | Sotto l'archivio una riga dice che alcune cartelle di sistema e temporanee **si possono** lasciare fuori. **Nessuna è stata lasciata fuori da sola**: nella scheda Esclusioni la casella delle cartelle di quell'archivio è vuota |
+| 142 | Scheda Esclusioni | In alto i nomi lasciati fuori da tutti gli archivi, uno per riga (`desktop.ini`, `~$*`, …). Sotto, l'archivio e le sue cartelle. Una riga dice quante cartelle di sistema contiene, con il pulsante "Lasciale fuori" |
+| 143 | Premere "Lasciale fuori" | La casella si riempie: `Windows\Temp`, `Users\*\AppData\Local`, e le altre. Il pulsante sparisce. I testi si capiscono senza spiegazioni? Annotare ciò che non è chiaro |
+| 144 | OK. Aprire la ricerca e cercare qualcosa che sta solo in `AppData\Local` (per esempio `INetCache`) | **Non si trova più, da subito**, senza aspettare una scansione. In basso **non** compare "sembrano mancare molti elementi": gli elementi tolti da un'esclusione appena scelta non sono un calo sospetto. Nel log: `N entries left out by the exclusions in use now`, poi `check started` |
+| 145 | Annotare quanti elementi ha ora l'archivio (Diagnostica) rispetto a prima | È la misura di quanto rumore c'era: ci si aspetta una riduzione sensibile |
+| 146 | Scheda Esclusioni: cancellare la riga `Windows\Temp`, OK. Aspettare la fine del controllo (parte da solo) e cercare qualcosa che sta in `C:\Windows\Temp` | Si trova di nuovo: una cartella rimessa torna con la scansione completa |
+| 147 | Togliere l'archivio `C:\` e aggiungerlo di nuovo con "Aggiungi cartella…" | Questa volta le cartelle di sistema sono **già lasciate fuori**: la riga sotto l'archivio dice quante, e la scheda Esclusioni le elenca |
+| 148 | Aggiungere una cartella qualunque (per esempio Documenti) | Nessuna cartella lasciata fuori, nessuna proposta |
+| 149 | Nella casella delle cartelle incollare un percorso completo copiato da Esplora risorse (`C:\Users\…\Downloads`), poi cliccare altrove | Diventa il percorso sotto l'archivio (`Users\…\Downloads`). Scrivendo invece `D:\altro` e premendo OK: un messaggio spiega come va scritto |
+| 150 | Con una cartella lasciata fuori: creare file lì dentro per un minuto, poi guardare la Diagnostica | `folders waiting` e `folder updates` **non crescono**: ciò che succede in una cartella lasciata fuori non fa fare nulla |
+
+### Aggiornamento dalla 0.1.1 e ritorno
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 151 | Su un PC con la 0.1.1 configurata e indicizzata: installare la 0.1.2 sopra, avviare, cercare subito | I risultati ci sono subito, dall'indice della 0.1.1. Archivi, modalità, scorciatoia e lingua sono quelli di prima |
+| 152 | Dopo qualche ora di uso con la 0.1.2, reinstallare la 0.1.1 sopra e avviarla | Parte e cerca: legge `index-….bin`, ignora `changes-….bin`. Può non conoscere i file arrivati dopo l'ultima riunione delle due parti, finché non finisce il primo controllo |
+
+### Da riferire allo sviluppatore
+
+Per i controlli 130, 135, 139 e 145 serve il testo della Diagnostica ("Copia tutto"), preso dopo almeno un'ora di uso normale: contiene memoria, tempo di processore, numero di aggiornamenti, grandezza della parte piccola e quante volte le parti sono state riunite, senza nomi di archivi, cartelle o file.
 
 ---
 

@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace FolderLeap.Core;
 
 /// <summary>A query ready to be compared with names: its words as stored bytes, with their signatures.</summary>
@@ -165,13 +167,36 @@ internal static class Correction
     public static void CountWords(ReadOnlySpan<byte> normalized, Dictionary<string, int> vocabulary, int change = 1)
     {
         if (normalized.Length < Scoring.CorrectionMinLength) return;
-        Span<char> buffer = normalized.Length <= 512 ? stackalloc char[normalized.Length] : new char[normalized.Length];
-        ReadOnlySpan<char> name = buffer[..EntryText.Decode(normalized, buffer)];
         var lookup = vocabulary.GetAlternateLookup<ReadOnlySpan<char>>();
-        foreach (var range in name.Split(' '))
+        Span<char> buffer = stackalloc char[Scoring.CorrectionMaxLength];
+        int from = 0;
+        while (from < normalized.Length)
         {
-            var word = name[range];
-            if (!IsCorrectable(word)) continue;
+            int length = normalized[from..].IndexOf((byte)' ');
+            if (length < 0) length = normalized.Length - from;
+            var bytes = normalized.Slice(from, length);
+            from += length + 1;
+            // In bytes a word is at least as long as in characters: one that is too short here is too short.
+            if (length < Scoring.CorrectionMinLength || length > Scoring.CorrectionMaxLength * 3) continue;
+            scoped ReadOnlySpan<char> word;
+            if (length <= buffer.Length && Ascii.IsValid(bytes))
+            {
+                bool digit = false;
+                for (int i = 0; i < length; i++)
+                {
+                    byte b = bytes[i];
+                    digit |= (uint)(b - '0') <= 9;
+                    buffer[i] = (char)b;
+                }
+                if (digit) continue;
+                word = buffer[..length];
+            }
+            else
+            {
+                Span<char> decoded = new char[length];
+                word = decoded[..EntryText.Decode(bytes, decoded)];
+                if (!IsCorrectable(word)) continue;
+            }
             lookup.TryGetValue(word, out int occurrences);
             lookup[word] = occurrences + change;
         }

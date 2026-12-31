@@ -1244,13 +1244,29 @@ public sealed class Catalog
     }
 
     /// <summary>
-    /// Building or loading an index uses for a moment several times the memory the index then keeps. The
-    /// runtime would give it back in its own time; a program that sits in the background all day asks at once.
+    /// After a large part was built (program start, a scan that found much changed, a merge). Building or
+    /// loading an index uses for a moment several times the memory the index then keeps: the runtime
+    /// would give it back in its own time, a program that sits in the background all day asks at once.
+    /// And the list of known words, which the first search with a typo needs, is made ready now, in the
+    /// background, instead of making that search wait.
     /// </summary>
     void ReleaseMemory()
     {
         if (!_options.ReleaseMemory) return;
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false, compacting: false);
+        ArchiveIndex?[] indexes;
+        lock (_gate) indexes = _roots.Select(r => r.IsPartial ? null : r.Index).ToArray();
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                foreach (var index in indexes) index?.PrepareCorrection();
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false, compacting: false);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                _log($"background preparation error, {e.GetType().Name}");
+            }
+        });
     }
 
     /// <summary>

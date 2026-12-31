@@ -66,7 +66,7 @@ internal sealed class BaseIndex
     /// <summary>Entries: folders have ids 0 .. FolderCount - 1, files follow.</summary>
     public int Count => _dParent.Length + _fSig.Length;
 
-    public long TextBytes => (long)_norm.Length + _orig.Length;
+    public long TextBytes => (long)_normStart[^1] + _origStart[^1];
 
     public bool IsFolder(int id) => id < _dParent.Length;
 
@@ -191,9 +191,8 @@ internal sealed class BaseIndex
             int p = parent[d];
             ulong q = p < 0 ? 0 : found[p];
             ulong sig = dSig[d];
-            bool maybe = false;
-            for (int t = 0; t < sigs.Length; t++)
-                if ((sigs[t] & ~sig) == 0) { maybe = true; break; }
+            bool maybe = (sigs[0] & ~sig) == 0;
+            for (int t = 1; !maybe && t < sigs.Length; t++) maybe = (sigs[t] & ~sig) == 0;
             if (!maybe)
             {
                 found[d] = q;       // most names: a character of every word is missing
@@ -234,21 +233,47 @@ internal sealed class BaseIndex
                 sinceCheck = 0;
             }
 
-            // A file must hold every word that was not found above it, and at least one word in any case.
+            // A file must hold at least one word in its own name...
+            ulong all = union[d];
             ulong q = found[d];
+            int fileDepth = Math.Min(depth[d] + 1, byte.MaxValue);
+            if (k == 1)
+            {
+                // One word, the search that looks at the most names: the same steps without the loops over the words.
+                ulong wordSig = sigs[0];
+                if ((wordSig & ~all) != 0) continue;
+                if (top.Lowest != long.MinValue)
+                {
+                    int uses = usage is null ? 0 : usage.MaxInFolder.GetValueOrDefault(d);
+                    if (((long)Scoring.Combine(query.BestSumBelow(q), 1, false, fileDepth, uses) << 32) < top.Lowest) continue;
+                }
+                sinceCheck += b - a;
+                byte[] word = query.Words[0];
+                int[] points = query.Points;
+                for (int f = a; f < b; f++)
+                {
+                    if ((wordSig & ~fSig[f]) != 0) continue;
+                    int pos = fPos[f];
+                    int from = normStart[pos];
+                    int kind = (int)SearchQuery.Classify(norm.AsSpan(from, normStart[pos + 1] - from), word);
+                    if (kind == 0) continue;
+                    int id = folders + f;
+                    top.Add(id, Scoring.Combine(points[Math.Max(kind, (int)(q & SearchQuery.WordMask))], 1, false, fileDepth, usage is null ? 0 : usage.Of(id)), pos);
+                }
+                continue;
+            }
+            bool any = false;
+            for (int t = 0; t < k; t++) any |= (sigs[t] & ~all) == 0;
+            if (!any) continue;
+            // ...and every word that was not found above it.
             ulong present = (q | (q >> 1) | (q >> 2) | (q >> 3)) & query.AllWords;
             ulong need = 0;
-            for (int t = 0; t < k; t++)
-                if (((present >> (t * SearchQuery.BitsPerWord)) & 1) == 0) need |= sigs[t];
-            ulong all = union[d];
-            if ((need & ~all) != 0) continue;
-            if (need == 0)
+            if (present != query.AllWords)
             {
-                bool any = false;
-                for (int t = 0; t < k; t++) any |= (sigs[t] & ~all) == 0;
-                if (!any) continue;
+                for (int t = 0; t < k; t++)
+                    if (((present >> (t * SearchQuery.BitsPerWord)) & 1) == 0) need |= sigs[t];
+                if ((need & ~all) != 0) continue;
             }
-            int fileDepth = Math.Min(depth[d] + 1, byte.MaxValue);
             if (top.Lowest != long.MinValue)
             {
                 int uses = usage is null ? 0 : usage.MaxInFolder.GetValueOrDefault(d);
@@ -497,7 +522,7 @@ internal sealed class BaseBuilder
         }
 
         var index = new BaseIndex(dParent, dEnd, dDepth, dSig, dUnion, dPos, fFirst, fSig, fPos, normStart, origStart,
-            _norm.ToArrayAndRelease(), _orig.ToArrayAndRelease());
+            _norm.ToArrayAndRelease(exact: false), _orig.ToArrayAndRelease(exact: false));
         _parent = [];
         _isDir = [];
         _sig = [];

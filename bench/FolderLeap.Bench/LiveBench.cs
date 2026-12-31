@@ -100,7 +100,50 @@ static class LiveBench
         }
     }
 
-    public static void Run(List<string> names, List<int> parents, List<bool> isDir, string[] queries, int secondsClosed, int secondsOpen, bool withScan)
+    /// <summary>
+    /// The memory of a process that does nothing but hold the archive, as the program does when it has
+    /// just started: run in a process of its own on a folder prepared with "prepare", so that nothing of
+    /// the benchmark itself is counted.
+    /// </summary>
+    public static void Memory(string data, string rootPath)
+    {
+        using var process = Process.GetCurrentProcess();
+        long before = process.WorkingSet64;
+        var root = new RootConfig { Id = "bench", Label = "Archivio", Path = rootPath };
+        var catalog = new Catalog([root], data, new NameFilter(AppConfig.DefaultExcludeNames));
+        var load = Stopwatch.StartNew();
+        catalog.LoadSaved();
+        double loadMs = load.Elapsed.TotalMilliseconds;
+        int entries = catalog.GetStatus("bench").EntryCount;
+        Search(catalog, "rosa contratti");
+        void Report(string when)
+        {
+            process.Refresh();
+            Console.WriteLine($"  {when}: working set {Mb(process.WorkingSet64):F0} MB, private {Mb(process.PrivateMemorySize64):F0} MB, " +
+                              $"data {Mb(GC.GetTotalMemory(false)):F0} MB = {(double)process.WorkingSet64 / entries:F0} bytes of working set per entry");
+        }
+#if BEFORE
+        Console.WriteLine($"\n== 0.1.1, a process with the archive alone: {entries:N0} entries, empty process {Mb(before):F0} MB, loaded in {loadMs:F0} ms");
+#else
+        Console.WriteLine($"\n== this version, a process with the archive alone: {entries:N0} entries, empty process {Mb(before):F0} MB, loaded in {loadMs:F0} ms");
+#endif
+        Report("right after loading");
+        Thread.Sleep(3000);
+        Report("3 s later");
+        long t0 = Stopwatch.GetTimestamp();
+#if BEFORE
+        catalog.Current.Index.SearchWithCorrection("garibladi fatutre", 50);
+#else
+        catalog.Current.SearchWithCorrection("garibladi fatutre", 50);
+#endif
+        Console.WriteLine($"  first search with a typo: {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0} ms");
+        for (int i = 0; i < 200; i++) Search(catalog, "rosa fatture 2024");
+        Thread.Sleep(30000);
+        Report("30 s later, after 200 searches");
+        GC.KeepAlive(catalog);
+    }
+
+    public static void Run(List<string> names, List<int> parents, List<bool> isDir, string[] queries, int secondsClosed, int secondsOpen, bool withScan, string? prepare = null)
     {
 #if BEFORE
         const string version = "0.1.1";
@@ -127,6 +170,22 @@ static class LiveBench
             var root = new RootConfig { Id = "bench", Label = "Archivio", Path = rootPath };
             SnapshotFile.Save(Path.Combine(data, "index-bench.bin"), snapshot);
             long fileSize = new FileInfo(Path.Combine(data, "index-bench.bin")).Length;
+            if (prepare is not null)
+            {
+                Directory.CreateDirectory(prepare);
+                File.Copy(Path.Combine(data, "index-bench.bin"), Path.Combine(prepare, "index-bench.bin"), overwrite: true);
+                var prepared = new ScanStateFile();
+                prepared.Roots["bench"] = new ScanStateFile.Entry
+                {
+                    Path = rootPath, LastFullUtc = DateTime.UtcNow, Seconds = 30,
+#if !BEFORE
+                    Exclusions = new NameFilter(AppConfig.DefaultExcludeNames).Signature,
+#endif
+                };
+                prepared.Save(Path.Combine(prepare, "scan-state.json"));
+                Console.WriteLine($"prepared {entries:N0} entries in {prepare} for root {rootPath}");
+                return;
+            }
 
             // Folders used later, chosen now so that the big list can be let go before memory is measured.
             var random = new Random(5);
@@ -160,6 +219,27 @@ static class LiveBench
             }
             var rootItems = Items(snapshot, -1);
             string bigName = snapshot.GetName(big);
+            // A large move: a tenth of the archive gets another path at once, as when a folder near the top is renamed.
+            var manyNames = new List<string>();
+            var manyMoved = new List<(string Relative, List<DirectoryItem> Items)>();
+            int manyEntries = 0;
+            if (withScan)
+            {
+                foreach (int top in topFolders.Where(t => t != big).Take(topFolders.Count / 10))
+                {
+                    manyNames.Add(snapshot.GetName(top));
+                    pending.Push((top, snapshot.GetName(top) + " (spostato)"));
+                    manyEntries++;
+                    while (pending.TryPop(out var next))
+                    {
+                        var items = Items(snapshot, next.Id);
+                        manyMoved.Add((next.Relative, items));
+                        manyEntries += items.Count;
+                        foreach (int child in snapshot.Children(next.Id))
+                            if (snapshot.IsDirectory(child)) pending.Push((child, Path.Join(next.Relative, snapshot.GetName(child))));
+                    }
+                }
+            }
             snapshot = null!;
 
             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
@@ -192,7 +272,11 @@ static class LiveBench
                               $"working set of the process grew by {Mb(working):F0} MB (whole process now {Mb(process.WorkingSet64):F0} MB)");
 
             SearchTimes(catalog, "index as loaded", queries);
+#if BEFORE
+            var typo = Measure(() => catalog.Current.Index.SearchWithCorrection("garibladi fatutre", 50));
+#else
             var typo = Measure(() => catalog.Current.SearchWithCorrection("garibladi fatutre", 50));
+#endif
             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
             Console.WriteLine($"  first search with a typo (builds the list of known words): {typo.Ms:F0} ms; data kept afterwards {Mb(GC.GetTotalMemory(true) - managedBefore):F1} MB");
 
@@ -240,6 +324,23 @@ static class LiveBench
             var save = Measure(() => catalog.Flush());
             Console.WriteLine($"  saving what changed: {save.Ms:F0} ms, files now: " +
                               string.Join(", ", Directory.GetFiles(data).Select(f => $"{Path.GetFileName(f)} {new FileInfo(f).Length / 1024.0:N0} KB")));
+
+            if (manyNames.Count > 0)
+            {
+                var gone = manyNames.ToHashSet(StringComparer.Ordinal);
+                disk.Set(rootPath, disk.Get(rootPath).Select(i => gone.Contains(i.Name) ? i with { Name = i.Name + " (spostato)" } : i).ToList());
+                foreach (var (relative, items) in manyMoved) disk.Set(Path.Join(rootPath, relative), items);
+                UpdateOutcome outcome = default;
+                var move = Measure(() => outcome = catalog.UpdateFolders("bench", [rootPath]));
+                status = catalog.GetStatus("bench");
+                Console.WriteLine($"  {manyNames.Count} folders with {manyEntries:N0} entries in all get another path at once: {move.Ms:F0} ms, {move.AllocatedMb:F0} MB allocated ({outcome}, {manyMoved.Count:N0} folders read" +
+#if !BEFORE
+                                  $", parts put together {status.Merges} times, small part now {status.PendingChanges:N0} entries" +
+#endif
+                                  ")");
+                if (Search(catalog, "spostato") == 0) throw new InvalidOperationException("The moved folders are not found.");
+                manyMoved.Clear();
+            }
 
             if (keep is not null)
             {

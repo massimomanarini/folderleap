@@ -101,6 +101,8 @@ internal static class EntryText
     public static bool Equals(ReadOnlySpan<byte> bytes, ReadOnlySpan<char> name)
     {
         if (bytes.Length < name.Length || bytes.Length > name.Length * 3) return false;
+        // As many bytes as characters: either the name is plain ASCII, or it is another name.
+        if (bytes.Length == name.Length) return Ascii.Equals(bytes, name);
         if (bytes.Length <= 256)
         {
             Span<char> small = stackalloc char[bytes.Length];
@@ -167,11 +169,15 @@ internal struct ByteBuffer(int capacity)
         Array.Resize(ref _items, (int)wanted);
     }
 
-    /// <summary>Returns the content as an exactly sized array. The buffer must not be used afterwards.</summary>
-    public byte[] ToArrayAndRelease()
+    /// <summary>
+    /// Returns the content as an array. The buffer must not be used afterwards. With
+    /// <paramref name="exact"/> false an array that is a little too long is handed over as it is:
+    /// copying a large text to save a few bytes is not worth it.
+    /// </summary>
+    public byte[] ToArrayAndRelease(bool exact = true)
     {
         var result = _items;
-        if (result.Length != Length) Array.Resize(ref result, Length);
+        if (result.Length != Length && (exact || result.Length - Length > Math.Max(4096, Length / 8))) Array.Resize(ref result, Length);
         _items = [];
         Length = 0;
         return result;

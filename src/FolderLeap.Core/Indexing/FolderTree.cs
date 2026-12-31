@@ -45,6 +45,13 @@ public sealed class FolderTree
         return c != 0 ? c : string.CompareOrdinal(a, b);
     }
 
+    /// <summary>The same order, for text that is not a string.</summary>
+    public static int CompareNames(ReadOnlySpan<char> a, ReadOnlySpan<char> b)
+    {
+        int c = a.CompareTo(b, StringComparison.OrdinalIgnoreCase);
+        return c != 0 ? c : a.SequenceCompareTo(b);
+    }
+
     public bool IsDirectory(int node) => (_flags[node] & DirFlag) != 0;
 
     /// <summary>A folder whose content has not been read yet.</summary>

@@ -25,10 +25,10 @@ Questo file dà il quadro e i prossimi passi. I dettagli stanno in `docs/`: se q
 
 ## Dove mettere le mani
 
-- `src/FolderLeap.Core`: tutta la logica (ricerca, scansione, configurazione, regole delle finestre, testi). Nessuna API di Windows. **La logica nuova va qui, con i suoi test.**
+- `src/FolderLeap.Core`: tutta la logica (ricerca, scansione, configurazione, regole delle finestre, testi). Nessuna API di Windows. **La logica nuova va qui, con i suoi test.** Le classi da conoscere per l'indice: `BaseIndex` (motore di ricerca, nomi in forma compatta), `ArchiveIndex` (l'indice di un archivio in due parti), `FolderTree` (albero di una scansione, o vista sull'indice che carica solo le cartelle che servono), `Catalog` (gli archivi, i file, la regola 3), `IndexService` (i tempi).
 - `src/FolderLeap.App`: solo ciò che richiede Windows (finestra di ricerca, icona vicino all'orologio, scorciatoia, impostazioni).
 - `tests/FolderLeap.Core.Tests`: normale programma da console. `dotnet test` non si usa.
-- `bench/FolderLeap.Bench`: misure di velocità. Il motore di ricerca non si riscrive senza numeri che lo giustifichino.
+- `bench/FolderLeap.Bench`: misure di velocità. Il motore di ricerca non si riscrive senza numeri che lo giustifichino. Con `live` misura il programma intero su un disco inventato: avvio, memoria, un aggiornamento, una scansione, il consumo a regime.
 - `tools/FolderLeap.DialogCheck`: apre vere finestre Apri e Salva e controlla che cosa succede. Da eseguire dopo ogni modifica in `Dialogs/`, `AddressBar.cs` o `FileDialogs.cs`.
 
 Codice, commenti e messaggi di commit in inglese. Interfaccia in inglese e in italiano (`Resources/`): ogni testo nuovo va aggiunto in entrambe le lingue. `README.md` e `README.it.md` si aggiornano insieme.
@@ -60,6 +60,13 @@ Per creare installer e zip: `docs/releasing.md`, "Compilare l'installer a mano".
 - Nei test, su Windows una pausa breve dura almeno 15 ms: i tempi limite troppo stretti falliscono solo lì.
 - `[skip ci]` va bene per le modifiche ai soli documenti, **mai sul commit a cui punterà un tag**: il flusso di rilascio non parte.
 - `AppId` in `installer/folderleap.iss` non si cambia mai.
+- **Un aggiornamento non deve mai costare quanto l'archivio è grande** (`docs/spec.md`, "L'indice in due parti"): niente che scorra tutto l'indice sul percorso di `Catalog.UpdateFolders`, della messa in uso della vista o del salvataggio delle modifiche. Il benchmark `live` lo misura: un file nuovo costa lo stesso a 100.000 e a 5 milioni di elementi.
+- **Il risultato di una ricerca non deve dipendere da quale parte dell'indice contiene un elemento.** Chi tocca `ArchiveIndex`, `FolderTree.OverIndex` o `BaseIndex` deve far passare i test casuali (`LiveIndexTests`, `LiveCatalogTests`): confrontano ogni passo con un indice costruito da capo.
+- La parte piccola dell'indice pesa quanto le **cartelle** cambiate, non quanto le modifiche: le cartelle che cambiano tutto il giorno la riempiono di nuovo subito dopo ogni riunione. Per questo tra due riunioni passa almeno un'ora (`CatalogOptions.MergeMinGap`): toglierlo riporta a rifare l'indice di continuo.
+- I nomi sono tenuti in UTF-8, con i surrogati spaiati scritti come tre byte (`EntryText`): un `Encoding.UTF8` normale li perderebbe, e quel nome serve per aprire il file. Il file dell'indice resta in UTF-16.
+- `index-<id>.bin` non si riscrive a ogni modifica: ciò che cambia va in `changes-<id>.bin`, legato al file dell'indice dal suo SHA-256. Un test che vuole "ciò che è salvato" deve caricare entrambi (un nuovo `Catalog` e `LoadSaved`).
+- A finestra chiusa le modifiche si raccolgono e si leggono dopo `updateWhenClosedSeconds` (180): un test o una prova automatica che crea un file e aspetta di vederlo deve aprire la finestra (`SetAttention(true)`) o accorciare quel tempo, come fa `build/smoke-test-app.ps1`.
+- L'elenco delle cartelle proposte da lasciare fuori (`SuggestedExclusions`) contiene solo posizioni di Windows: nessun nome di programma (regola 6). Va tenuto uguale alla tabella in `docs/spec.md`.
 
 ## Stato al 31/12/2026
 

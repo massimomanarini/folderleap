@@ -7,7 +7,7 @@ Ricerca istantanea di cartelle e file per Windows 11: scorciatoia, due parole, I
 - **Licenza:** Apache License 2.0, repository pubblico
 - **Descrizione breve (GitHub):** *Instant folder and file search for Windows. Type two words, land in the right folder, from any app.*
 
-Stato: 31/12/2026, versione 5. Le tappe da 1 a 4 sono fatte e la prima anteprima pubblica, 0.1.0, è uscita il 30/12/2026 (sezione 10). La 0.1.1, del 31/12/2026, cambia l'indicizzazione (sezione 5): a tappe, riprendibile, con aggiornamenti mirati e modalità per archivio. Per riprendere il lavoro: `CLAUDE.md`, nella cartella principale, riassume regole, comandi e prossimi passi.
+Stato: 31/12/2026, versione 6. Le tappe da 1 a 4 sono fatte e la prima anteprima pubblica, 0.1.0, è uscita il 30/12/2026 (sezione 10). La 0.1.1, del 31/12/2026, cambia l'indicizzazione (sezione 5): a tappe, riprendibile, con aggiornamenti mirati e modalità per archivio. La 0.1.2 cambia il modo in cui l'indice resta aggiornato: una modifica costa quanto ciò che è cambiato e non quanto l'archivio è grande ("L'indice in due parti", sezione 5), il programma riposa quando la finestra è chiusa, le cartelle di sistema di un disco intero si lasciano fuori, la memoria è circa la metà. Per riprendere il lavoro: `CLAUDE.md`, nella cartella principale, riassume regole, comandi e prossimi passi.
 
 ---
 
@@ -95,9 +95,9 @@ folderleap/
   NOTICE                 attribuzione all'autore, da mantenere in ogni redistribuzione
   src/
     FolderLeap.Core/     net10.0          nessuna API Windows
-      Search/            indice, ricerca, punteggio, correzione
-      Indexing/          scansione a livelli, indice salvato, regola 3, più archivi, aggiornamento mirato, modalità e tempi
-      Configuration/     config.json, scorciatoia, log
+      Search/            motore di ricerca, nomi in forma compatta, punteggio, correzione
+      Indexing/          scansione a livelli, indice in due parti, file salvati, regola 3, più archivi, aggiornamento mirato, esclusioni, modalità e tempi
+      Configuration/     config.json, cartelle proposte da lasciare fuori, scorciatoia, log
       Dialogs/           riconoscimento delle finestre Apri/Salva, regole di Invio, procedura
       Presentation/      righe dei risultati, testi, riga di stato, testo della diagnostica
       Resources/         testi in inglese e in italiano (.resx)
@@ -126,7 +126,7 @@ folderleap/
 - Un eseguibile, istanza singola, icona vicino all'orologio, avvio con Windows (`HKCU\...\Run`, disattivabile).
 - Thread: uno per archivio, che dorme quasi sempre e decide che cosa fare (`IndexService`); durante una scansione, uno che la sorveglia e uno che legge. Le decisioni sui tempi sono funzioni pure dell'orologio (`UpdateSchedule`), provate senza aspettare.
 - Gira come utente normale (`asInvoker`), mai come amministratore.
-- L'indice in memoria è **immutabile**: chi aggiorna ne costruisce uno nuovo e scambia il riferimento in modo atomico. La ricerca non usa mai lock.
+- L'indice in memoria è **immutabile**: chi aggiorna ne costruisce uno nuovo e scambia il riferimento in modo atomico. La ricerca non usa mai lock. "Nuovo" non vuol dire rifatto da capo: il nuovo indice condivide con il precedente tutto ciò che non è cambiato (sezione 5, "L'indice in due parti").
 - Codice, commenti e commit in inglese. Interfaccia in **italiano e inglese** tramite file di risorse, secondo la lingua di Windows.
 - **Tutta la logica che si può provare sta in Core**, compresi i testi dell'interfaccia e la composizione delle righe mostrate. L'App disegna e reagisce ai tasti, niente di più: è la parte che non si può provare in automatico e deve restare piccola.
 
@@ -142,9 +142,10 @@ folderleap/
 | File | Contenuto |
 |---|---|
 | `config.json` | archivi, scorciatoia, intervalli, esclusioni |
-| `index-<id>.bin` | ultimo indice valido di ciascun archivio: sempre di una scansione completa |
+| `index-<id>.bin` | la parte grande dell'indice di ciascun archivio: sempre completa, scritta dopo una scansione o quando le due parti vengono riunite |
+| `changes-<id>.bin` | ciò che è cambiato dopo che `index-<id>.bin` è stato scritto: piccolo, si riscrive solo lui (sezione 5) |
 | `partial-<id>.bin` | prima indicizzazione non ancora finita, per riprenderla (sezione 5) |
-| `scan-state.json` | ora e durata dell'ultima scansione completa di ciascun archivio |
+| `scan-state.json` | per archivio: ora e durata dell'ultima scansione completa, e con quali esclusioni è stato fatto l'indice salvato |
 | `usage.json` | quante volte e quando ogni percorso è stato scelto (tappa 5) |
 | `log.txt` | errori e tempi, a rotazione, **senza nomi di file, cartelle o archivi**: gli archivi sono "archive 1", "archive 2", secondo l'ordine nelle Impostazioni |
 
@@ -153,12 +154,15 @@ folderleap/
 {
   "roots": [
     { "id": "clienti",  "label": "Clienti",  "path": "G:\\Il mio Drive\\Clienti", "kind": "cloud", "update": "automatic" },
-    { "id": "progetti", "label": "Progetti", "path": "\\\\nas\\progetti",         "kind": "network", "update": "daily", "updateTime": "13:00" }
+    { "id": "progetti", "label": "Progetti", "path": "\\\\nas\\progetti",         "kind": "network", "update": "daily", "updateTime": "13:00" },
+    { "id": "disco",    "label": "Disco",    "path": "C:\\", "kind": "local",
+      "excludeFolders": ["Windows\\Temp", "Users\\*\\AppData\\Local"] }
   ],
   "hotkey": "Ctrl+Shift+Space",
   "language": "auto",
   "minScanIntervalMinutes": 5,
   "folderTimeoutSeconds": 30,
+  "updateWhenClosedSeconds": 180,
   "excludeNames": ["desktop.ini", "Thumbs.db", "~$*", "*.tmp", ".git", "node_modules",
                    "$RECYCLE.BIN", "System Volume Information"],
   "prefetchMaxMB": 20,
@@ -171,7 +175,10 @@ folderleap/
 - `update`: `automatic` (se manca), `frequent`, `daily` o `manual`: sezione 5, "Modalità di aggiornamento". Un valore sconosciuto vale `automatic`, così un file scritto da una versione più nuova resta leggibile. `updateTime`: ora della scansione giornaliera, `HH:mm`.
 - `folderTimeoutSeconds`: dopo quanti secondi senza ricevere nulla una cartella viene saltata (sezione 5).
 - Un `config.json` della 0.1.0 si legge così com'è: tutti gli archivi risultano in automatico.
-- `excludeNames`: nomi di file o cartelle da ignorare; `*` vale per qualsiasi testo, `?` per un carattere, maiuscole e minuscole sono equivalenti. In una cartella esclusa non si entra.
+- `excludeNames`: nomi di file o cartelle da ignorare **in tutti gli archivi**; `*` vale per qualsiasi testo, `?` per un carattere, maiuscole e minuscole sono equivalenti. In una cartella esclusa non si entra.
+- `excludeFolders`, dentro un archivio: cartelle **di quell'archivio** da lasciare fuori, scritte come percorso sotto la cartella dell'archivio (`Windows\Temp`). Ogni parte del percorso può usare `*` e `?` (`Users\*\AppData\Local` vale per ogni utente). Una cartella con lo stesso nome in un altro punto non è toccata. Sezione 5, "Esclusioni per cartella".
+- `updateWhenClosedSeconds`: a finestra di ricerca chiusa, dopo quanti secondi dalla prima modifica segnalata si leggono, tutte insieme, le cartelle cambiate (sezione 5, "Come resta aggiornato"). 180 se manca.
+- Un `config.json` della 0.1.0 o della 0.1.1 si legge così com'è: nessuna cartella lasciata fuori, e nessuna viene aggiunta da sola.
 - `prefetchMaxMB` e `dropFolder` riguardano la tappa 5. Il programma non li usa ancora, ma li conserva quando salva il file, come ogni altra voce che non conosce, anche dentro un archivio.
 - Gli archivi si aggiungono da una finestra di impostazioni; il file resta modificabile a mano.
 - Due archivi non possono essere uno dentro l'altro: avvisare e rifiutare.
@@ -211,7 +218,7 @@ Le due scansioni concordanti sono consecutive, quindi distanti almeno quanto l'i
 - **Ogni padre prima dei suoi figli**: l'algoritmo di ricerca si basa su questo, e la costruzione dell'indice lo verifica.
 - Giunzioni e collegamenti simbolici si elencano ma non si seguono, per evitare cicli.
 - **Strutture senza fine.** Un collegamento che non è marcato come tale (succede con le scorciatoie di alcuni servizi cloud) può riportare a una cartella superiore. Due limiti lo fermano: oltre **100 livelli** di profondità non si entra, e a **5 milioni di elementi** per archivio la scansione smette di aggiungere cartelle. Entrambi i casi vengono contati e compaiono nella scheda Diagnostica.
-- I file nascosti o di sistema non si scartano in base agli attributi: decide solo `excludeNames`, che è visibile e modificabile.
+- I file nascosti o di sistema non si scartano in base agli attributi: decidono solo `excludeNames` ed `excludeFolders`, che sono visibili e modificabili nelle Impostazioni.
 - Percorsi oltre 260 caratteri: `longPathAware` nel manifest.
 
 ### Prima indicizzazione: a tappe, visibile, riprendibile
@@ -245,21 +252,24 @@ Le cartelle con errore si riprovano una volta alla fine della scansione. Nel log
 
 **Una scansione che fallisce lo dice.** Se la scansione stessa si interrompe per un errore del programma, lo stato dell'archivio diventa "fallita": la riga di stato dice "l'ultimo controllo si è fermato per un errore. Prossimo tentativo: alle 14:32", e non più "scansione in corso". I tentativi si ripetono dopo 1, 2, 4... minuti, al massimo ogni ora.
 
-### Più archivi, un solo indice
-Ogni archivio si scansiona, si giudica e si salva per conto suo (`Catalog`). In memoria gli elenchi si accodano in un unico indice: la radice di ciascuno è un nodo con `Parent = -1` e nome uguale a `label`. Il percorso reale si ottiene sostituendo quel nodo con `path`. Un archivio non ancora letto ha comunque il suo nodo, così il nome si trova da subito.
+### Più archivi, una sola ricerca
+Ogni archivio si scansiona, si giudica e si salva per conto suo (`Catalog`), e ha **il proprio indice** (`ArchiveIndex`). Ciò che si cerca è una "vista" (`CatalogView`) che punta all'indice di ciascun archivio: metterne in uso una nuova non costa nulla che dipenda dalla grandezza degli archivi, e un archivio che cambia non tocca gli indici degli altri. La cartella dell'archivio è il primo elemento del suo indice, con nome uguale a `label`: il percorso reale si ottiene sostituendola con `path`. Un archivio non ancora letto ha comunque quell'elemento, così il nome si trova da subito.
 
-Gli identificativi dei risultati valgono per **una** versione dell'indice. Chi cerca tiene il riferimento alla versione usata finché ha finito.
+La ricerca interroga gli archivi uno dopo l'altro e riunisce i risultati: a parità di punti viene prima l'archivio elencato per primo in `config.json`. Fino alla 0.1.1 gli elenchi di tutti gli archivi venivano copiati in un unico indice, da rifare per intero a ogni modifica di uno qualsiasi.
+
+Gli identificativi dei risultati valgono per **una** vista. Chi cerca tiene il riferimento alla vista usata finché ha finito.
 
 ### Come resta aggiornato
 Tre cose, dalla più leggera alla più pesante. Le prime due valgono in tutte le modalità tranne "Solo a richiesta".
 
-1. **Notifiche: si rilegge solo la cartella interessata** (`Catalog.UpdateFolders`). A una notifica di creazione, eliminazione o rinomina (`FileSystemWatcher`) si rilegge la cartella che contiene l'elemento, non l'archivio. Le notifiche si raccolgono per 2 secondi. Una cartella nuova viene letta fino in fondo; se la cartella indicata non esiste più, si rilegge quella superiore. Si ignorano i nomi esclusi e la cartella dei dati di FolderLeap. Se le notifiche si perdono (errore o buffer pieno) si chiede una scansione completa, nei limiti della modalità. Le notifiche si attivano solo dopo che l'archivio ha dimostrato di rispondere.
+1. **Notifiche: si rilegge solo la cartella interessata** (`Catalog.UpdateFolders`). A una notifica di creazione, eliminazione o rinomina (`FileSystemWatcher`) si rilegge la cartella che contiene l'elemento, non l'archivio. Una cartella nuova viene letta fino in fondo; se la cartella indicata non esiste più, si rilegge quella superiore. Di una rinomina si rilegge anche il vecchio percorso: se nel frattempo lì c'è di nuovo una cartella con quel nome, è un'altra cartella e ciò che l'indice sapeva della vecchia non deve restare. Si ignorano la cartella dei dati di FolderLeap e **tutto ciò che accade dentro una cartella lasciata fuori, a qualsiasi profondità**: su un disco intero è la gran parte di ciò che cambia. Se le notifiche si perdono (errore o buffer pieno) si chiede una scansione completa, nei limiti della modalità. Le notifiche si attivano solo dopo che l'archivio ha dimostrato di rispondere.
+   **Quando si leggono dipende da chi guarda** (`IndexService.SetAttention`). Con la finestra di ricerca **aperta**, come nella 0.1.1: le notifiche si raccolgono per 2 secondi e poi si leggono. Con la finestra **chiusa** il programma riposa: le cartelle cambiate si raccolgono soltanto, e si leggono tutte insieme 3 minuti dopo la prima (`updateWhenClosedSeconds`). **Premere la scorciatoia le fa leggere subito**, in background: la finestra compare senza aspettare nessuna lettura, e ciò che viene trovato arriva da solo nei risultati, con le regole della sezione 6.1. Venti modifiche nella stessa cartella sono una lettura sola.
 2. **Ricerca: si rileggono le prime cartelle trovate.** 0,4 secondi dopo che i risultati sono comparsi, il programma rilegge in background le prime 3 cartelle tra i risultati (per un file, la cartella che lo contiene) e fino a 30 cartelle già note al loro interno. Così un file appena arrivato si trova anche dove le notifiche non arrivano: se Google Drive segnali le modifiche fatte da un altro PC non è noto (sezione 2). La stessa cartella non si rilegge per un'altra ricerca prima di 30 secondi.
 3. **Scansione completa**, come controllo di sicurezza: quando, lo decide la modalità (sotto). È l'unica che può togliere molto dall'indice, perché è l'unica giudicata per intero dalla regola 3.
 
 In più: **il contenuto di una cartella** aperta con → viene sempre letto al momento, in ogni modalità; **F5** e "Aggiorna ora" fanno una scansione completa subito, in ogni modalità.
 
-**Tempo speso.** Rileggere cartelle e ricostruire l'indice ha lo stesso limite delle scansioni: dopo un aggiornamento mirato il successivo non parte prima di 20 volte il tempo che è servito (lettura, nuovo elenco e nuovo indice). Su un archivio piccolo l'attesa è nulla; su un disco intero da 680.000 elementi, dove qualcosa cambia sempre, un aggiornamento dovrebbe costare circa mezzo secondo (stima dal benchmark, non misurata su quel PC) e quindi se ne farebbe al più uno ogni 10 secondi circa. A riposo il programma non fa nulla: un thread per archivio che dorme fino alla prossima scadenza. Dopo un aggiornamento mirato il file dell'indice non si riscrive subito: dopo 5 minuti dalla prima modifica non salvata, e alla chiusura.
+**Tempo speso.** Rileggere cartelle ha lo stesso limite delle scansioni: dopo un aggiornamento mirato il successivo non parte prima di 20 volte il tempo che è servito. Dalla 0.1.2 quel tempo è la sola lettura delle cartelle più pochi decimi di millisecondo: non c'è più un indice da rifare (misure nella sezione 7). Fino alla 0.1.1 un solo file nuovo costava, su un milione di elementi, circa mezzo secondo e oltre 100 MB di memoria passeggera, e su un disco intero, dove qualcosa cambia sempre, questo succedeva ogni dieci secondi per tutto il giorno. A riposo il programma non fa nulla: un thread per archivio che dorme fino alla prossima scadenza. Dopo un aggiornamento mirato non si scrive subito su disco: dopo 5 minuti dalla prima modifica non salvata, e alla chiusura, si scrive **solo ciò che è cambiato** (`changes-<id>.bin`), non il file dell'indice.
 
 **Regola 3 e aggiornamenti mirati.** Un aggiornamento mirato non deve diventare un modo per aggirarla:
 - parte solo da un indice completo, mai durante la prima indicizzazione;
@@ -267,6 +277,8 @@ In più: **il contenuto di una cartella** aperta con → viene sempre letto al m
 - se la radice risulta **vuota** mentre l'indice ha elementi, non si applica nulla (è l'aspetto di un'unità collegata ma non ancora popolata);
 - una cartella che dà errore o non risponde resta com'è;
 - dall'ultima scansione completa gli aggiornamenti mirati possono togliere, tutti insieme, **al più il 30% degli elementi**: cioè mai più di quanto una sola scansione completa potrebbe togliere venendo accettata. Oltre, la modifica non si applica ("sembrano mancare molti elementi") e decide la scansione completa, con le sue due scansioni concordanti. Le aggiunte non hanno limite.
+
+**Regola 3 ed esclusioni.** Lasciare fuori una cartella toglie elementi, e la scansione successiva ne troverebbe molti di meno: sarebbe trattenuta come un calo sospetto, per una cosa che l'utente ha appena chiesto. Per questo, quando il programma carica un indice salvato con esclusioni diverse da quelle in uso, **toglie subito** dall'indice ciò che le nuove esclusioni lasciano fuori, e il confronto della regola 3 parte da lì: il calo voluto non conta, **uno vero conta come sempre** (se insieme all'esclusione sparisce anche una cartella non esclusa, la scansione viene trattenuta). Ciò che invece non è più escluso torna con una scansione completa, che in questo caso parte subito in ogni modalità. Con quali esclusioni è fatto l'indice salvato sta in `scan-state.json`.
 
 Un aggiornamento mirato può avvenire mentre una scansione completa è in corso. Se la scansione aveva già letto quella cartella, il suo risultato non contiene la modifica: per questo le cartelle aggiornate nel frattempo vengono rilette una volta a scansione finita.
 
@@ -289,17 +301,70 @@ Si sceglie nelle Impostazioni, da un elenco già su **Automatico**, con una riga
 
 Se una scansione trova esattamente gli stessi elementi, l'indice in memoria non si tocca e il file non si riscrive.
 
-Non servono strutture incrementali: costruire l'indice in memoria da 100.000 nomi già letti richiede circa 60 ms (sezione 7). Si ricostruisce per intero e si scambia; la ricostruzione avviene fuori dal lock che protegge lo stato, quindi chiedere lo stato non aspetta mai. Per un aggiornamento mirato l'elenco diventa un albero e torna elenco: circa 90 ms ogni 500.000 elementi, misurati con il benchmark.
+### L'indice in due parti
+Fino alla 0.1.1 valeva la frase "non servono strutture incrementali: l'indice si ricostruisce per intero e si scambia". Con un archivio piccolo è vero. Con un disco intero no: a ogni file nuovo l'elenco dell'archivio diventava un albero, l'albero tornava elenco e l'indice di tutti gli archivi veniva rifatto. Misurato il 31/12/2026 su un milione di elementi: mezzo secondo e 126 MB di memoria passeggera **per un file**.
+
+Dalla 0.1.2 l'indice di un archivio (`ArchiveIndex`) ha due parti:
+
+- **la parte grande** (`BaseIndex`): costruita una volta e mai più toccata;
+- **la parte piccola**: per ogni cartella che è stata riletta e trovata diversa, **il suo contenuto completo di adesso**; per ogni cartella nuova, il suo contenuto.
+
+La ricerca guarda entrambe: nella parte grande salta i rami che non ci sono più e i file delle cartelle rilette, poi aggiunge ciò che elenca la parte piccola. Un aggiornamento crea un indice nuovo che **condivide** la parte grande con il precedente e ha una parte piccola diversa. Costa quanto le cartelle rilette, più un poco che cresce con il numero di cartelle cambiate dall'ultima riunione, e **nulla che dipenda dalla grandezza dell'archivio**: non la ricerca della cartella nell'indice (si scende per nome, senza scorrere l'archivio), non il confronto con il contenuto di prima (si carica dall'indice solo quella cartella: `FolderTree.OverIndex`), non la messa in uso (la vista punta al nuovo indice), non il salvataggio (si scrive la parte piccola).
+
+Perché "cartella intera" e non "file aggiunto, file tolto": rileggere una cartella dà comunque il suo elenco intero, la regola è una sola (ciò che è nella parte piccola sostituisce ciò che la parte grande dice di quella cartella) e una cartella tolta porta via tutto il suo ramo con una sola annotazione. Il prezzo è che la parte piccola pesa quanto le cartelle cambiate, non quanto le modifiche: una cartella di 20.000 file in cui ne cambia uno ci entra tutta.
+
+**Gli stessi risultati, nello stesso ordine.** Dopo qualsiasi sequenza di modifiche la ricerca dà esattamente ciò che darebbe un indice costruito da capo: stessi elementi, stessi punti, stesso ordine a parità di punti, stessa correzione degli errori di battitura. L'ordine a parità di punti è quello della scansione (sezione 5, "Scansione") e **si ricava dai soli nomi**: non dipende da quale parte contiene un elemento. Dentro ciascuna parte è già l'ordine in cui gli elementi sono tenuti; dove un elemento della parte grande e uno della piccola hanno gli stessi punti, si confrontano i loro percorsi. Le parole note alla correzione sono quelle della parte grande, più quelle della piccola, meno quelle di ciò che la piccola nasconde. È il controllo centrale dei test (`LiveIndexTests`): migliaia di passi casuali con aggiunte, eliminazioni, rinomine, spostamenti, file che diventano cartelle, riunioni e salvataggi in qualsiasi momento, più archivi, riavvii ed esclusioni, ogni volta a confronto con un indice e con un programma che partono da zero.
+
+**Riunire le due parti** (`Merged`) dà una nuova parte grande e una parte piccola vuota. Costa come costruire l'indice e riscrive il file dell'indice, quindi è raro:
+
+- quando la parte piccola supera un ottavo dell'archivio, con un minimo di 20.000 elementi e un massimo di 250.000 (`CatalogOptions.MergeLimit`);
+- ma **non prima di un'ora dalla riunione precedente**. La parte piccola pesa quanto le cartelle cambiate: le cartelle che cambiano tutto il giorno la riempirebbero di nuovo subito dopo ogni riunione, e si tornerebbe a rifare l'indice di continuo. Solo oltre quattro volte il limite non si aspetta;
+- alla scansione completa, **solo se trova molto di diverso**: se trova poco, anche lei scrive nella parte piccola (`ArchiveIndex.ChangesTo`), senza rifare nulla. Se non trova nulla di diverso l'indice resta quello, come prima.
+
+Durante una riunione le ricerche continuano sull'indice in uso; la memoria arriva per qualche istante a circa il doppio dell'indice. Perché la grandezza della parte piccola pesi poco, la si cerca con le stesse scorciatoie della grande (sezione 7) e mantiene il suo ordine da un aggiornamento al successivo.
+
+**Rinominare o spostare una cartella grande** cambia il percorso di tutto ciò che contiene. Non c'è un caso a parte: per l'indice è una cartella tolta (una annotazione) e una nuova, che viene letta fino in fondo come ogni cartella nuova e finisce nella parte piccola. Se è abbastanza grande da superare il limite, le due parti vengono riunite. Costa quindi quanto la cartella, e una volta sola (misure nella sezione 7).
+
+Limite noto, non nuovo: se una cartella viene spostata via e al suo posto ne nasce un'altra con lo stesso nome prima che la cartella superiore sia riletta, senza che Windows segnali nulla dentro la nuova, l'indice può tenere per la nuova il contenuto della vecchia fino alla scansione completa. Per le rinomine il caso è coperto rileggendo anche il vecchio percorso.
+
+### Esclusioni per cartella e cartelle di sistema
+Su un disco intero le cartelle temporanee e le cache dei programmi cambiano di continuo e nessuno ci cerca nulla. Fino alla 0.1.1 si poteva escludere solo per nome (`excludeNames`), cioè ovunque. Ora ogni archivio ha le sue cartelle lasciate fuori (`excludeFolders`, sezione 4), per percorso.
+
+**Che cosa si propone.** Quando si aggiunge un disco intero, o una cartella che contiene le cartelle di Windows o dei profili utente, il programma propone come già lasciate fuori le cartelle dell'elenco qui sotto che esistono davvero. L'elenco è un dato e non un comportamento: sta in un solo punto del codice (`SuggestedExclusions.WindowsLocations`), è riportato qui e si modifica nelle Impostazioni come qualsiasi altra esclusione.
+
+| Sotto la radice del disco | Che cosa contiene |
+|---|---|
+| `Windows\Temp` | file temporanei del sistema |
+| `Windows\Prefetch` | tracce di avvio dei programmi, riscritte a ogni avvio |
+| `Windows\SoftwareDistribution` | scaricamenti di Windows Update |
+| `Windows\Logs` | registri del sistema |
+| `Windows\WinSxS`, `Windows\servicing`, `Windows\Installer` | componenti e pacchetti di installazione: centinaia di migliaia di file di sistema |
+| `ProgramData\Microsoft\Windows\WER` | segnalazioni di errore |
+| `ProgramData\Microsoft\Search` | l'indice della ricerca di Windows |
+| `Users\*\AppData\Local`, `Users\*\AppData\LocalLow` | per ogni utente, i dati dei programmi che restano su questo PC: file temporanei e cache di ogni programma, browser compresi |
+
+Solo posizioni di Windows, con i nomi che Windows dà loro: **nessun programma è nominato** (regola 6). Le cache dei browser sono coperte perché Windows assegna a ogni programma lo stesso posto per i dati che restano sul PC, `AppData\Local`: lasciarlo fuori le copre tutte, qualunque sia il programma. `AppData\Roaming`, dove stanno le impostazioni che seguono l'utente, resta indicizzata. Se l'archivio è `C:\Users\nome`, la proposta diventa `AppData\Local`; per una cartella qualunque o una condivisione di rete non si propone nulla.
+
+**Gli archivi già configurati non cambiano da soli.** Per loro la scheda Esclusioni dice quante di quelle cartelle contengono e offre un pulsante per lasciarle fuori: la proposta si offre, non si applica. Sotto ogni archivio, nella scheda Generale, una riga dice quante cartelle sono lasciate fuori, o che alcune si potrebbero lasciare.
+
+**Nelle Impostazioni**, scheda Esclusioni: due caselle di testo, una voce per riga. Sopra i nomi lasciati fuori da tutti gli archivi; sotto le cartelle lasciate fuori dall'archivio scelto. Ciò che si legge è ciò che è escluso; per rimettere una cartella si cancella la sua riga. Si può incollare un percorso completo copiato da Esplora risorse: viene accorciato. La presenza delle cartelle proposte si chiede al disco da un thread a parte e per poco tempo, mai dal thread dell'interfaccia.
 
 ### `index-<id>.bin`
-Formato binario, little endian: sigla `FLIX`, versione, data della scansione, percorso della radice, numero di elementi; poi per ogni elemento `parent`, `isDir` e nome; in fondo lo SHA-256 di tutto ciò che precede. I nomi sono salvati in UTF-16 così come sono, perché Windows ammette nomi che non sono Unicode valido e in UTF-8 andrebbero persi.
+Formato binario, little endian: sigla `FLIX`, versione, data della scansione, percorso della radice, numero di elementi; poi per ogni elemento `parent`, `isDir` e nome; in fondo lo SHA-256 di tutto ciò che precede. I nomi sono salvati in UTF-16 così come sono, perché Windows ammette nomi che non sono Unicode valido.
 
 Si scrive su file temporaneo e si sostituisce. Se manca, se sigla, versione, percorso o hash non tornano, o se il contenuto viola una regola dell'indice, il file si ignora senza errori e si riscansiona.
 
-**Il formato è quello della 0.1.0, invariato** (versione 1): chi aggiorna il programma ritrova il proprio indice, e un test lo confronta byte per byte con un file costruito a mano. Contiene sempre e solo l'indice di una scansione completa, più gli aggiornamenti mirati applicati dopo.
+**Il formato è quello della 0.1.0, invariato** (versione 1): chi aggiorna il programma ritrova il proprio indice, e un test lo confronta byte per byte con un file costruito a mano. Contiene sempre e solo un indice completo: la parte grande, cioè l'archivio com'era all'ultima scansione che ha rifatto l'indice o all'ultima riunione delle due parti. **Non si riscrive a ogni modifica.** All'avvio si legge direttamente nella forma compatta, senza passare da un elenco di nomi che per un momento occuperebbe più memoria dell'indice stesso; un file valido ma non nell'ordine di una scansione si legge alla vecchia maniera, che lo riordina.
+
+### `changes-<id>.bin`
+Ciò che è cambiato da quando `index-<id>.bin` è stato scritto: la parte piccola dell'indice. Sigla `FLCH`, versione, **lo SHA-256 del file dell'indice a cui appartiene**, i due numeri che servono alla regola 3 (elementi all'ultima scansione completa, elementi tolti da allora dagli aggiornamenti mirati), poi per ogni cartella cambiata il percorso e l'elenco completo del contenuto; in fondo lo SHA-256 del file.
+
+- Si scrive 5 minuti dopo la prima modifica non salvata e alla chiusura, per intero: pesa quanto le cartelle cambiate, non quanto l'archivio. **Ciò che non è ancora stato riunito non si perde all'uscita.**
+- Vale solo insieme al file dell'indice che nomina: con qualsiasi altro, o se è danneggiato o non combacia, **si ignora** e resta l'indice del file grande, che è comunque uno stato completo e valido, solo meno recente; la scansione successiva lo aggiorna. Quando le due parti vengono riunite si scrive il file dell'indice e questo si cancella.
+- **Chi torna alla 0.1.1** trova un `index-<id>.bin` che sa leggere e ignora questo file: vede l'archivio com'era all'ultima riunione, e alla prima scansione lo aggiorna. Non si perde nulla che una scansione non ritrovi.
 
 ### `partial-<id>.bin` e `scan-state.json`
-`partial-<id>.bin` è la prima indicizzazione non ancora finita: stessa struttura dell'indice ma sigla `FLPX`, con in più il tempo già speso, le esclusioni in uso e, per ogni cartella, se è ancora da leggere o se è stata saltata. Si cancella quando l'indicizzazione finisce. `scan-state.json` tiene, per archivio, ora e durata dell'ultima scansione completa.
+`partial-<id>.bin` è la prima indicizzazione non ancora finita: stessa struttura dell'indice ma sigla `FLPX`, con in più il tempo già speso, le esclusioni in uso e, per ogni cartella, se è ancora da leggere o se è stata saltata. Si cancella quando l'indicizzazione finisce. `scan-state.json` tiene, per archivio, ora e durata dell'ultima scansione completa, con quali esclusioni è stato fatto l'indice salvato, e se da un cambio di esclusioni manca ancora una scansione completa. Un file della 0.1.1, che queste ultime due voci non le ha, si legge così com'è: al primo avvio l'indice viene messo in regola con le esclusioni in uso e la voce viene scritta.
 
 ---
 
@@ -467,6 +532,17 @@ Due effetti utili:
 - **Velocità:** ogni nome si esamina una volta sola, e una firma a 64 bit scarta subito quelli a cui manca una lettera.
 - **Risultati puliti:** un elemento compare solo se il *suo* nome contiene almeno una delle parole. "rossi contratti" mostra la cartella Contratti, non i 200 file che contiene.
 
+### Com'è fatto l'indice (dalla 0.1.2)
+Le regole qui sopra e il punteggio non sono cambiati: è cambiato il modo di tenere i dati (`BaseIndex`), per occupare la metà e per non guardare ciò che non può servire.
+
+- **Cartelle e file separati.** Le cartelle sono numerate in modo che ognuna sia seguita subito da tutto ciò che contiene: il padre precede sempre i figli, e un ramo intero è un intervallo di numeri (così un ramo che non c'è più si salta in un colpo). I file di una cartella stanno uno accanto all'altro.
+- **Una firma per cartella**, con le lettere che compaiono nei nomi dei suoi file: se a quei file manca una lettera della ricerca, la cartella si salta con un solo confronto, senza guardare i file uno per uno.
+- **Un tetto al punteggio.** Quando l'elenco dei risultati è pieno, si calcola il massimo che un file di una cartella potrebbe ottenere (ciò che è stato trovato nelle cartelle superiori, più il meglio che il suo nome può dare, più l'uso recente più alto tra i file di quella cartella): se non basta per entrare, la cartella si salta. Per questo le ricerche di due o tre parole, che riempiono presto l'elenco con le cartelle giuste, sono diventate molto più veloci. Il tetto tiene conto dell'uso recente (fino a 150 punti): un test lo confronta con l'implementazione di controllo, con e senza uso.
+- **Nomi in forma compatta.** Niente stringhe: il nome com'è sul disco e la sua forma normalizzata stanno in blocchi di byte, in UTF-8. Windows ammette nomi che non sono Unicode valido (un "surrogato" senza il suo compagno) e l'UTF-8 vero non li può contenere: il nome originale usa lo stesso schema esteso a quei caratteri, ognuno scritto come tre byte, così **ogni nome torna esattamente com'era**, e con quel nome si apre il file. Un test lo verifica, anche dopo le riunioni delle due parti.
+- **Le parole note alla correzione** non si preparano più insieme all'indice ma subito dopo, in background; se una ricerca con un errore arriva prima, le prepara lei.
+
+`NameIndex` resta: è lo stesso motore sopra elenchi che non cambiano, ed è ciò che usano i test delle regole di ricerca e il benchmark. Il programma usa un `ArchiveIndex` per archivio (sezione 5).
+
 ### Normalizzazione
 Minuscole, senza accenti; ogni sequenza di caratteri che non sono lettere o cifre diventa un solo spazio; niente spazi all'inizio e alla fine. "Caffè_Brusà.PDF" → `caffe brusa pdf`. L'estensione è quindi una parola come le altre, e "(Rossi)" vale come "Rossi".
 
@@ -538,7 +614,8 @@ Ricerca fuori dal thread dell'interfaccia; ogni tasto annulla la ricerca precede
 - **La regola del "proprio nome".** Ha un effetto discutibile: cercando "rossi", un file `Lettera Rossi.pdf` dentro la cartella Rossi eredita i 100 punti della cartella e può precedere una cartella `Rossini` di un altro cliente. Resta sotto la cartella Rossi, e di solito è ciò che si vuole; va rivisto con dati reali.
 - **Gli apostrofi diventano spazi.** "D'Angelo" si trova con "angelo" o "d'angelo"; "dangelo" passa dalla correzione.
 - **La correzione vale per parole complete.** Mentre si scrive una parola con un errore, finché non è finita la lista può restare vuota. Correggere anche i prefissi è possibile ma con parole corte produce troppe false corrispondenze: da decidere dopo le prime prove d'uso.
-- **Testo normalizzato in UTF-16.** In Latin-1 occuperebbe la metà, ma servirebbe un secondo percorso per gli altri alfabeti.
+- **Più thread per la ricerca: no, per ora.** Lo studio fatto prima della 0.1.2 dava, a 5 milioni di elementi e per la ricerca di una sola lettera, 173 ms con un thread e 96 con due. È il solo caso in cui servono: le ricerche di più parole sono già scese a pochi millisecondi con un thread solo, e sotto il milione di elementi tutte le ricerche stanno nei tempi della sezione 8. Costano però un secondo processore proprio mentre l'utente scrive, e una parte in più da tenere corretta (unire i risultati dei pezzi nello stesso ordine). Da rivedere se arrivano archivi molto oltre il milione.
+- **Vocabolario delle parole in un dizionario di stringhe.** È l'unica parte dell'indice ancora tenuta come stringhe: su archivi con moltissime parole diverse può pesare. Non misurato su un disco vero.
 
 ---
 
@@ -578,6 +655,7 @@ Obiettivi da verificare, non misure.
 | 3 | Finestra, tray, scorciatoia, impostazioni, apertura in Esplora risorse, copia | **Prima versione usabile: farla provare qui** | **Compilata e avviata su Windows** dal titolare il 30/12/2026 (SDK 10.0.405): funziona, la ricerca è veloce. I controlli di `docs/testing.md` non sono ancora stati riportati uno per uno |
 | 4 | Trascinamento e aggancio Apri/Salva | Tabella di compatibilità compilata; il nome proposto in Salva non cambia mai | **Fatta** (30/12/2026). Finestre Apri, finestre Salva e trascinamento funzionano su Windows 11: la prova automatica passa e il titolare le ha provate a mano. Resta da compilare la tabella di compatibilità, programma per programma |
 | 2 bis | Indicizzazione a tappe e riprendibile, avanzamento visibile, diagnostica, cartelle che non rispondono, aggiornamenti mirati, modalità per archivio (versione 0.1.1) | Su un archivio lento si cerca durante la prima indicizzazione, e dopo un'interruzione non si riparte da capo | **Scritta e provata in automatico** (31/12/2026): test di Core su Linux e su Windows (CI), dove passano anche compilazione dell'App, installer, finestre vere e avvio con un file nuovo raccolto rileggendo la sua cartella. **Nessuna persona ha ancora provato l'App**: i controlli sono in `docs/testing.md`, sezione 6 bis. Mai provata su Google Drive |
+| 2 ter | Indice in due parti, riposo a finestra chiusa, esclusioni per cartella e cartelle di sistema proposte, memoria dimezzata (versione 0.1.2) | Su un disco intero un file nuovo non fa rifare l'indice, e a finestra chiusa il programma non consuma | **Scritta e provata in automatico** (31/12/2026): test di Core su Linux e su Windows (CI), compresi i confronti casuali con un indice costruito da capo; su GitHub anche compilazione dell'App, installer, finestre vere e avvio con un file nuovo raccolto senza rifare l'indice. Misure nella sezione 7, su un disco inventato in memoria. **Nessuna persona ha ancora provato l'App**, e nulla è stato misurato su un disco vero: i controlli sono in `docs/testing.md`, sezione 6 ter |
 | 5 | Uso recente, precaricamento, cartella di appoggio | Obiettivi della sezione 8 misurati su un PC reale | Da fare |
 | 6 | Distribuzione: installer, firma, aggiornamenti, README | Installazione pulita su un PC senza strumenti di sviluppo | **Iniziata.** Anteprima 0.1.0 pubblicata il 30/12/2026 come pre-release, con installer, zip e impronte creati sul PC del titolare da `build/package.ps1`. CI su GitHub passa per intero dal 31/12/2026; lo stesso giorno il flusso di rilascio ha creato la bozza della 0.1.1, vedi `docs/releasing.md`. Installazione e disinstallazione sono state provate sullo stesso PC e funzionano. Mancano: la stessa prova su un PC senza strumenti di sviluppo, firma del codice, aggiornamenti automatici |
 
@@ -654,11 +732,19 @@ Il codice non è più riportato qui: vive in `src/FolderLeap.Core/Search/`.
 
 | File | Contenuto |
 |---|---|
-| `NameIndex.cs` | l'indice e la ricerca |
-| `NameIndex.Correction.cs` | correzione degli errori di battitura |
-| `NameIndexBuilder.cs` | costruzione dell'indice e controllo delle sue regole |
+| `BaseIndex.cs` | il motore: cartelle e file separati, firme, tetto al punteggio; la costruzione |
+| `SearchCore.cs` | le parole di una ricerca, l'elenco dei migliori, la correzione degli errori di battitura |
+| `EntryText.cs` | i nomi come byte, compresi quelli che non sono Unicode valido |
+| `NameIndex.cs`, `NameIndexBuilder.cs` | lo stesso motore sopra semplici elenchi, con il controllo delle regole dell'indice: per i test e il benchmark |
 | `TextNormalizer.cs` | minuscole, accenti, separatori |
 | `Scoring.cs` | tutti i pesi e il calcolo dell'uso recente |
+
+E in `src/FolderLeap.Core/Indexing/`, per ciò che riguarda la ricerca:
+
+| File | Contenuto |
+|---|---|
+| `ArchiveIndex.cs` | l'indice di un archivio in due parti: ricerca, modifiche, riunione |
+| `Catalog.cs` (`CatalogView`) | la ricerca su tutti gli archivi, i percorsi reali |
 
 Uso:
 ```csharp
@@ -673,7 +759,9 @@ SearchResult result = index.SearchWithCorrection("rossi contrato", max: 50);
 // result.CorrectedQuery: "rossi contratto" se è servita la correzione, altrimenti null
 ```
 
-Nell'applicazione non si usa `NameIndex` direttamente ma `Catalog`, che lo costruisce da più archivi, e `ResultBuilder`, che trasforma i risultati in righe con il percorso reale.
+Nell'applicazione non si usa `NameIndex` ma `Catalog`, che tiene un `ArchiveIndex` per archivio e ne dà una vista (`catalog.Current.SearchWithCorrection(...)`), e `ResultBuilder`, che trasforma i risultati in righe con il percorso reale.
+
+L'uso recente si passa alla ricerca come elenco delle sole voci usate (`identificativo → numero di usi`), non più come un valore per ogni elemento: le voci usate sono poche, gli elementi possono essere milioni. `ArchiveIndex.FindEntry` trova l'identificativo di una voce dal suo percorso.
 
 ---
 

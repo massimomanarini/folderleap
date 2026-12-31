@@ -322,13 +322,20 @@ public sealed class ArchiveIndex
             return;
         }
         if (folder >= _base.FolderCount) return;       // a new folder nothing is known about
-        var folders = _base.Subfolders(folder);
-        int file = _base.FirstFile(folder), lastFile = file + _base.FileCountOf(folder), f = 0, files = _base.FolderCount;
-        while (f < folders.Length || file < lastFile)
+        int file = _base.FirstFile(folder), lastFile = file + _base.FileCountOf(folder), files = _base.FolderCount;
+        int inner = folder + 1, end = _base.EndOfFolder(folder);
+        while (inner < end || file < lastFile)
         {
-            bool takeFolder = file >= lastFile || (f < folders.Length && _base.PositionOf(folders[f]) < _base.PositionOf(files + file));
-            if (takeFolder) into.Add((folders[f], folders[f++]));
-            else into.Add((files + file++, -1));
+            bool takeFolder = file >= lastFile || (inner < end && _base.PositionOf(inner) < _base.PositionOf(files + file));
+            if (takeFolder)
+            {
+                into.Add((inner, inner));
+                inner = _base.EndOfFolder(inner);
+            }
+            else
+            {
+                into.Add((files + file++, -1));
+            }
         }
     }
 
@@ -370,23 +377,29 @@ public sealed class ArchiveIndex
 
     /// <summary>
     /// The folder with this name directly inside <paramref name="folder"/>, or -1. The name is matched
-    /// exactly first and then ignoring case, as Windows does.
+    /// exactly first and then ignoring case, as Windows does. The children of a folder are in order, so
+    /// the one wanted is found by halving, without looking at them all and without making strings.
     /// </summary>
     public int FindChildFolder(int folder, string name)
     {
         ArgumentNullException.ThrowIfNull(name);
+        Span<char> buffer = stackalloc char[256];
         if (_listings.TryGetValue(folder, out var listing))
         {
-            int ignoringCase = -1;
-            foreach (int o in listing.Order)
+            var order = listing.Order;
+            int low = 0, high = order.Length;
+            while (low < high)
             {
-                int child = o >= 0 ? listing.ChildFolder[o] : ~o;
-                if (child < 0) continue;
-                var bytes = o >= 0 ? listing.Original(o) : _base.OriginalBytes(child);
-                if (EntryText.Equals(bytes, name)) return child;
-                if (ignoringCase < 0 && string.Equals(EntryText.Decode(bytes), name, StringComparison.OrdinalIgnoreCase)) ignoringCase = child;
+                int mid = (low + high) >>> 1;
+                if (FolderTree.CompareNames(Text(Bytes(listing, order[mid]), buffer), name) < 0) low = mid + 1;
+                else high = mid;
             }
-            return ignoringCase;
+            // Names that differ only by case are next to each other: the exact one if it is a folder, else the first folder among them.
+            if (low < order.Length && ChildOf(listing, order[low]) is >= 0 and var exact && EntryText.Equals(Bytes(listing, order[low]), name)) return exact;
+            while (low > 0 && Text(Bytes(listing, order[low - 1]), buffer).Equals(name, StringComparison.OrdinalIgnoreCase)) low--;
+            for (; low < order.Length && Text(Bytes(listing, order[low]), buffer).Equals(name, StringComparison.OrdinalIgnoreCase); low++)
+                if (ChildOf(listing, order[low]) >= 0) return ChildOf(listing, order[low]);
+            return -1;
         }
         if (folder >= _base.FolderCount) return -1;
         var folders = _base.Subfolders(folder);
@@ -394,13 +407,23 @@ public sealed class ArchiveIndex
         while (lo < hi)
         {
             int mid = (lo + hi) >>> 1;
-            if (FolderTree.CompareNames(_base.NameOf(folders[mid]), name) < 0) lo = mid + 1;
+            if (FolderTree.CompareNames(Text(_base.OriginalBytes(folders[mid]), buffer), name) < 0) lo = mid + 1;
             else hi = mid;
         }
         if (lo < folders.Length && EntryText.Equals(_base.OriginalBytes(folders[lo]), name)) return folders[lo];
-        // Names that differ only by case are next to each other: take the first of them.
-        while (lo > 0 && string.Equals(_base.NameOf(folders[lo - 1]), name, StringComparison.OrdinalIgnoreCase)) lo--;
-        return lo < folders.Length && string.Equals(_base.NameOf(folders[lo]), name, StringComparison.OrdinalIgnoreCase) ? folders[lo] : -1;
+        while (lo > 0 && Text(_base.OriginalBytes(folders[lo - 1]), buffer).Equals(name, StringComparison.OrdinalIgnoreCase)) lo--;
+        return lo < folders.Length && Text(_base.OriginalBytes(folders[lo]), buffer).Equals(name, StringComparison.OrdinalIgnoreCase) ? folders[lo] : -1;
+
+        static int ChildOf(Listing listing, int o) => o >= 0 ? listing.ChildFolder[o] : ~o;
+    }
+
+    ReadOnlySpan<byte> Bytes(Listing listing, int o) => o >= 0 ? listing.Original(o) : _base.OriginalBytes(~o);
+
+    /// <summary>A stored name as characters, in <paramref name="buffer"/> when it fits.</summary>
+    static ReadOnlySpan<char> Text(ReadOnlySpan<byte> bytes, Span<char> buffer)
+    {
+        if (bytes.Length > buffer.Length) buffer = new char[bytes.Length];
+        return buffer[..EntryText.Decode(bytes, buffer)];
     }
 
     /// <summary>
@@ -734,6 +757,12 @@ public sealed class ArchiveIndex
                 if ((wordSig & ~listing.Sig[e]) == 0 && listing.Normalized(e).IndexOf(word) >= 0) return true;
         return false;
     }
+
+    /// <summary>
+    /// Gets ready what the first search with a typo needs (the list of known words of the large part),
+    /// so that that search does not have to wait for it. Safe to call from any thread, more than once.
+    /// </summary>
+    public void PrepareCorrection() => _base.Vocabulary();
 
     /// <summary>The words of the large part with their counts, and the difference the small part makes.</summary>
     internal void AddVocabularies(List<IEnumerable<KeyValuePair<string, int>>> into)

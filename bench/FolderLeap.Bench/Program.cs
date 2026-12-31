@@ -18,8 +18,16 @@ string[] kinds =
 string[] queries = ["r", "ro", "rosa", "rosa contratti", "rosa fatture 2024", "garibaldi fattura 2025 rosa", "zzz"];
 
 //   dotnet run -c Release --project bench/FolderLeap.Bench -- live 1000x30 420 120     (the running program: see LiveBench.cs)
-bool live = args.Length > 0 && args[0] == "live";
-var sizeArgs = args.Skip(live ? 1 : 0).Where(a => a.Contains('x')).ToArray();
+//   dotnet run -c Release --project bench/FolderLeap.Bench -- prepare 1000x30 <folder>   then   -- memory <folder>
+//                                                    (the memory of a process that only holds the archive)
+if (args.Length == 2 && args[0] == "memory")
+{
+    LiveBench.Memory(args[1], OperatingSystem.IsWindows() ? @"B:\bench" : "/bench");
+    return;
+}
+string? prepare = args.Length == 3 && args[0] == "prepare" ? args[2] : null;
+bool live = args.Length > 0 && (args[0] == "live" || prepare is not null);
+var sizeArgs = args.Where(a => System.Text.RegularExpressions.Regex.IsMatch(a, @"^\d+x\d+$")).ToArray();
 var sizes = sizeArgs.Length > 0
     ? sizeArgs.Select(a => a.Split('x')).Select(p => (int.Parse(p[0]), int.Parse(p[1]))).ToArray()
     : [(300, 8), (500, 30), (1000, 40)];
@@ -66,7 +74,7 @@ foreach (var (clients, filesFactor) in sizes)
 
     if (live)
     {
-        LiveBench.Run(names, parents, isDir, queries, numbers.Length > 0 ? numbers[0] : 0, numbers.Length > 1 ? numbers[1] : 0, !args.Contains("noscan"));
+        LiveBench.Run(names, parents, isDir, queries, numbers.Length > 0 ? numbers[0] : 0, numbers.Length > 1 ? numbers[1] : 0, !args.Contains("noscan"), prepare);
         continue;
     }
 

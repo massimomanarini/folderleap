@@ -167,7 +167,8 @@ public static class SnapshotFile
             if (count < 0 || count > reader.Remaining / 9) return null;
 
             TextNormalizer.EnsureSupported();
-            var builder = new BaseBuilder(count + 1, (int)Math.Min(reader.Remaining / 2 + 64, Array.MaxLength / 2));
+            // Every entry takes 9 bytes plus two for each character of its name; a plain name takes one byte for each.
+            var builder = new BaseBuilder(count + 1, (int)Math.Min((reader.Remaining - 9L * count) / 2 + label.Length * 3 + 64, Array.MaxLength / 2));
             builder.Add(label, -1, true);
             var isDir = new bool[count];
             var previous = new char[MaxNameLength];
@@ -192,7 +193,7 @@ public static class SnapshotFile
                     }
                     blockParent = parent;
                 }
-                else if (i > 0 && CompareNames(previous.AsSpan(0, previousLength), name.AsSpan(0, length)) >= 0)
+                else if (i > 0 && FolderTree.CompareNames(previous.AsSpan(0, previousLength), name.AsSpan(0, length)) >= 0)
                 {
                     return null;
                 }
@@ -216,13 +217,6 @@ public static class SnapshotFile
         {
             return null;
         }
-    }
-
-    /// <summary>The order of <see cref="FolderTree.CompareNames"/>, on text that is not a string.</summary>
-    static int CompareNames(ReadOnlySpan<char> a, ReadOnlySpan<char> b)
-    {
-        int c = a.CompareTo(b, StringComparison.OrdinalIgnoreCase);
-        return c != 0 ? c : a.SequenceCompareTo(b);
     }
 
     /// <summary>Reads the body of a file piece by piece, hashing what it reads.</summary>

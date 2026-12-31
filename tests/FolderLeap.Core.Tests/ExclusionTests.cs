@@ -237,6 +237,38 @@ public static class ExclusionTests
             Check.Equal(1, restarted.GetStatus("c").Merges);
         });
 
+        runner.Test("the index file is read straight into the index; one that is not in the order of a scan is put in order", () =>
+        {
+            using var world = new World();
+            var catalog = world.NewCatalog();
+            catalog.Scan("c");
+            string file = catalog.IndexFilePath("c");
+            var direct = SnapshotFile.TryLoadIndex(file, world.Archive.Root, "Disco", out byte[]? hash, out DateTime time);
+            Check.True(direct is not null && hash is { Length: 32 }, "read directly");
+            Check.True(direct!.ContentEquals(catalog.ToSnapshot("c")!), "with the same content");
+            Check.Equal(catalog.GetStatus("c").IndexTimeUtc, time, "and the time of the scan");
+            Check.True(SnapshotFile.TryLoadIndex(file, world.Archive.Root + "x", "Disco", out _, out _) is null, "written for another folder");
+            byte[] bytes = File.ReadAllBytes(file);
+            for (int cut = 0; cut < bytes.Length; cut += Math.Max(1, bytes.Length / 40))
+            {
+                File.WriteAllBytes(file, bytes[..cut]);
+                Check.True(SnapshotFile.TryLoadIndex(file, world.Archive.Root, "Disco", out _, out _) is null, $"cut at {cut} bytes");
+            }
+            byte[] damaged = (byte[])bytes.Clone();
+            damaged[^40] ^= 1;
+            File.WriteAllBytes(file, damaged);
+            Check.True(SnapshotFile.TryLoadIndex(file, world.Archive.Root, "Disco", out _, out _) is null, "damaged");
+
+            // A good file with the entries of a folder in another order, as a program other than this one could write it.
+            var shuffled = new RootSnapshot(world.Archive.Root, DateTime.UtcNow, ["b.txt", "Dir", "a.txt", "z.txt", "y.txt"], [-1, -1, -1, 1, 1], [false, true, false, false, false]);
+            SnapshotFile.Save(file, shuffled);
+            Check.True(SnapshotFile.TryLoadIndex(file, world.Archive.Root, "Disco", out _, out _) is null, "not read directly");
+            File.Delete(Path.Combine(world.Temp.Root, "scan-state.json"));
+            var loaded = world.NewCatalog();
+            loaded.LoadSaved();
+            Check.Sequence(["a.txt", "b.txt", "Dir/", "Dir/y.txt", "Dir/z.txt"], Paths(loaded), "read the slow way and put in order");
+        });
+
         runner.Test("a changes file that is damaged, or belongs to another index file, is ignored", () =>
         {
             using var world = new World();
