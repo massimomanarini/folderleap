@@ -76,7 +76,6 @@ La **0.1.1** rifà l'indicizzazione (`docs/spec.md`, sezione 5): a livelli e cer
 - se Google Drive segnala le modifiche fatte da un altro PC (`docs/testing.md`, controllo 111);
 - una cartella che davvero non risponde mai: solo simulata nei test;
 - installazione su un PC senza .NET; aggiornamento dalla 0.1.0 alla 0.1.1;
-- il flusso di rilascio su GitHub (`release.yml`). CI invece funziona;
 - Windows 10;
 - quasi tutti i programmi elencati in `docs/compatibility.md`.
 
