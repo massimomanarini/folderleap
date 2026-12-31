@@ -41,6 +41,7 @@ public static class PresentationTests
             [
                 "root.id.invalid:x", "root.id.duplicate:x", "root.label.empty:x", "root.label.duplicate:x",
                 "root.path.invalid:x", "root.nested:x", "hotkey.invalid", "hotkey.altgr", "minScanIntervalMinutes.invalid",
+                "root.updateTime.invalid:x", "folderTimeoutSeconds.invalid",
             ];
             var messages = StatusText.Problems(codes);
             Check.Equal(codes.Length, messages.Count);
@@ -53,13 +54,14 @@ public static class PresentationTests
             UiText.SetLanguage("en");
             var now = new DateTime(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
             RootStatus Status(string label, RootState state, int minutesAgo = -1, int failed = 0) =>
-                new(label.ToLowerInvariant(), label, state, 10, minutesAgo < 0 ? null : now.AddMinutes(-minutesAgo), null, failed, false);
+                new(label.ToLowerInvariant(), label, state, minutesAgo < 0 ? 0 : 10, minutesAgo < 0 ? null : now.AddMinutes(-minutesAgo), null, failed, false)
+                { HasCompleteIndex = minutesAgo >= 0 };
 
             Check.Equal("", StatusText.Summary([Status("Clienti", RootState.UpToDate, 3)], now), "nothing to say when all is well");
             Check.Equal("Clienti: not reachable, index from 40 min ago", StatusText.Summary([Status("Clienti", RootState.Unavailable, 40)], now));
             Check.Equal("Clienti: not reachable", StatusText.Summary([Status("Clienti", RootState.Unavailable)], now));
             Check.Equal(
-                "Clienti: first scan in progress   \u00B7   Progetti: 2 folders could not be read",
+                "Clienti: first indexing not finished (0 items so far), it continues shortly   \u00B7   Progetti: 2 folders could not be read",
                 StatusText.Summary([Status("Clienti", RootState.NotScannedYet), Status("Progetti", RootState.UpToDate, 1, failed: 2)], now));
             Check.True(StatusText.Summary([], now).Contains("Settings"), "no roots: point to the settings");
 

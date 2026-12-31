@@ -16,4 +16,6 @@ PresentationTests.Register(runner);
 DialogTests.Register(runner);
 DialogTests.RegisterAddressBar(runner);
 CatalogTests.Register(runner);
+IndexingTests.Register(runner);
+UpdateTests.Register(runner);
 return runner.Finish();

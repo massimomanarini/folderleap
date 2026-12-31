@@ -377,6 +377,11 @@ public static class CatalogTests
             Check.Equal(640 * s, options.NotificationGap(32 * s), "a 32 s scan waits 20 times as long, not twice");
             Check.Equal(300 * s, options.PeriodicInterval(0.1 * s), "quick scan: the configured interval");
             Check.Equal(640 * s, options.PeriodicInterval(32 * s), "slow scan: 20 times its duration");
+            Check.Equal(7200 * s, options.PeriodicInterval(2400 * s, UpdateMode.Frequent), "frequent: a 40 minute scan every two hours");
+            Check.Equal(300 * s, options.PeriodicInterval(32 * s, UpdateMode.Frequent), "frequent: never below the configured interval");
+            Check.Equal(96 * s, options.NotificationGap(32 * s, UpdateMode.Frequent), "frequent: three times the duration");
+            Check.Equal(TimeSpan.Zero, options.FolderUpdateGap(TimeSpan.Zero), "folders: no wait after an instant update");
+            Check.Equal(8 * s, options.FolderUpdateGap(0.4 * s), "folders: 20 times what the update took");
             Check.True(options.NotificationGap(32 * s) >= 20 * (32 * s), "at most about 5% of the time is spent scanning");
 
             options.IntervalFactor = 0;
@@ -384,70 +389,81 @@ public static class CatalogTests
             Check.Equal(10 * s, options.NotificationGap(-5 * s), "a negative duration counts as zero");
         });
 
-        runner.Test("a busy root is not rescanned sooner than its budget, but a refresh on request is immediate", () =>
+        runner.Test("a reported change reads only the folder concerned, not the whole archive", () =>
         {
             using var world = new World();
-            // Each scan of Clienti takes at least 100 ms; with factor 20 the next one triggered by
-            // notifications may start 2 s after the previous one ended. The old rule (twice the duration)
-            // would have rescanned after 200 ms.
-            world.Lister.Delays[world.Clienti.Path] = TimeSpan.FromMilliseconds(100);
             var catalog = world.NewCatalog();
-            var options = new IndexServiceOptions
-            {
-                MinScanInterval = TimeSpan.FromHours(1),
-                IntervalFactor = 20,
-                WatcherDebounce = TimeSpan.FromMilliseconds(10),
-                WatcherMinGap = TimeSpan.FromMilliseconds(10),
-                UseWatchers = false,
-            };
+            var options = new IndexServiceOptions { MinScanInterval = TimeSpan.FromHours(1), WatcherDebounce = TimeSpan.FromMilliseconds(10), UseWatchers = false };
             using var service = new IndexService(catalog, [world.Clienti], NameFilter.None, options);
             service.Start();
             WaitUntil(() => Status(catalog, "clienti").State == RootState.UpToDate && !Status(catalog, "clienti").IsScanning, "first scan");
-            int scans = ScanCount(world);
+            int scans = ScanCount(world), calls = world.Lister.Calls;
 
-            world.Temp.Make("clienti/Primo/");
-            service.ReportChange("clienti", world.Temp.PathOf("clienti/Primo"));
-            Thread.Sleep(1000);
-            Check.Equal(scans, ScanCount(world), "no new scan one second later: still inside the budget");
-            WaitUntil(() => Search(catalog, "primo").Count == 1, "the scan starts once the budget allows it", seconds: 10);
+            world.Temp.Make("clienti/Rossi/Fatture/2024/Arrivata.pdf");
+            service.ReportChange("clienti", world.Temp.PathOf("clienti/Rossi/Fatture/2024/Arrivata.pdf"));
+            WaitUntil(() => Search(catalog, "arrivata").Count == 1, "the new file is found");
+            Check.Equal(calls + 1, world.Lister.Calls, "one folder was read");
+            Check.Equal(scans, ScanCount(world), "and no complete scan was made");
 
-            world.Temp.Make("clienti/Secondo/");
-            service.ReportChange("clienti", world.Temp.PathOf("clienti/Secondo"));
-            service.RefreshNow("clienti");
-            WaitUntil(() => Search(catalog, "secondo").Count == 1, "a refresh on request does not wait", seconds: 3);
+            // Lost notifications ("something changed, somewhere") bring a complete scan forward instead.
+            world.Temp.Make("clienti/Bianchi/Persa.pdf");
+            service.ReportChange("clienti", null);
+            WaitUntil(() => Search(catalog, "persa").Count == 1, "complete scan after lost notifications", seconds: 30);
+            WaitUntil(() => ScanCount(world) == scans + 1, "one complete scan, logged when it ends");
         });
 
-        runner.Test("changes inside FolderLeap's own data folder do not trigger scans", () =>
+        runner.Test("reading folders stays within its time budget, but a refresh on request is immediate", () =>
+        {
+            using var world = new World();
+            // Reading this folder takes at least 100 ms; with factor 20 the next update of folders may
+            // start 2 s after it ended.
+            world.Lister.Delays[world.Temp.PathOf("clienti/Bianchi")] = TimeSpan.FromMilliseconds(100);
+            var catalog = world.NewCatalog();
+            var options = new IndexServiceOptions { MinScanInterval = TimeSpan.FromHours(1), IntervalFactor = 20, WatcherDebounce = TimeSpan.FromMilliseconds(10), UseWatchers = false };
+            using var service = new IndexService(catalog, [world.Clienti], NameFilter.None, options);
+            service.Start();
+            WaitUntil(() => Status(catalog, "clienti").State == RootState.UpToDate && !Status(catalog, "clienti").IsScanning, "first scan");
+
+            world.Temp.Make("clienti/Bianchi/Primo.pdf");
+            service.ReportChange("clienti", world.Temp.PathOf("clienti/Bianchi/Primo.pdf"));
+            WaitUntil(() => Search(catalog, "primo").Count == 1, "first update");
+            world.Temp.Make("clienti/Rossi/Secondo.pdf");
+            service.ReportChange("clienti", world.Temp.PathOf("clienti/Rossi/Secondo.pdf"));
+            Thread.Sleep(1000);
+            Check.Equal(0, Search(catalog, "secondo").Count, "no new update one second later: still inside the budget");
+            WaitUntil(() => Search(catalog, "secondo").Count == 1, "it starts once the budget allows it", seconds: 10);
+
+            world.Temp.Make("clienti/Rossi/Terzo.pdf");
+            service.ReportChange("clienti", world.Temp.PathOf("clienti/Rossi/Terzo.pdf"));
+            service.RefreshNow("clienti");
+            WaitUntil(() => Search(catalog, "terzo").Count == 1, "a refresh on request does not wait", seconds: 3);
+        });
+
+        runner.Test("changes inside FolderLeap's own data folder cause no reading at all", () =>
         {
             using var world = new World();
             // The data folder lies inside the archive, as when a whole drive is indexed.
             string data = world.Temp.PathOf("clienti/AppData/FolderLeap");
             world.Temp.Make("clienti/AppData/FolderLeap/", "clienti/AppData/FolderLeap-altro/");
             var catalog = new Catalog([world.Clienti], data, NameFilter.None, world.Lister, log: m => { lock (world.Log) world.Log.Add(m); });
-            var options = new IndexServiceOptions
-            {
-                MinScanInterval = TimeSpan.FromHours(1),
-                IntervalFactor = 1,
-                WatcherDebounce = TimeSpan.FromMilliseconds(10),
-                WatcherMinGap = TimeSpan.FromMilliseconds(10),
-                UseWatchers = false,
-            };
+            var options = new IndexServiceOptions { MinScanInterval = TimeSpan.FromHours(1), IntervalFactor = 1, WatcherDebounce = TimeSpan.FromMilliseconds(10), UseWatchers = false };
             using var service = new IndexService(catalog, [world.Clienti], NameFilter.None, options);
             service.Start();
             WaitUntil(() => Status(catalog, "clienti").State == RootState.UpToDate && !Status(catalog, "clienti").IsScanning, "first scan");
             Check.True(File.Exists(Path.Combine(data, "index-clienti.bin")), "the index file is written inside the archive");
             Check.Equal(1, Search(catalog, "folderleap altro").Count, "the data folder itself is still indexed like any other");
-            int scans = ScanCount(world);
+            int calls = world.Lister.Calls;
 
             service.ReportChange("clienti", Path.Combine(data, "index-clienti.bin"));
             service.ReportChange("clienti", Path.Combine(data, "log.txt"));
             service.ReportChange("clienti", data);
             service.ReportChange("clienti", data + Path.DirectorySeparatorChar);
             Thread.Sleep(300);
-            Check.Equal(scans, ScanCount(world), "own files: no scan");
+            Check.Equal(calls, world.Lister.Calls, "own files: nothing is read");
 
+            world.Temp.Make("clienti/AppData/FolderLeap-altro/x.pdf");
             service.ReportChange("clienti", Path.Combine(data + "-altro", "x.pdf"));
-            WaitUntil(() => ScanCount(world) == scans + 1, "a sibling folder with the same prefix is not ours: scan", seconds: 5);
+            WaitUntil(() => Search(catalog, "x pdf").Count == 1, "a sibling folder with the same prefix is not ours", seconds: 5);
         });
 
         runner.Test("inside a folder or not: prefixes, separators, case", () =>

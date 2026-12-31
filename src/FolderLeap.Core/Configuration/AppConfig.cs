@@ -10,9 +10,24 @@ public enum RootKind
     Cloud,
 }
 
+/// <summary>How an archive is kept up to date after its first indexing.</summary>
+public enum UpdateMode
+{
+    /// <summary>Complete checks within about 5% of the time, plus changed folders as they are reported or searched.</summary>
+    Automatic,
+    /// <summary>As <see cref="Automatic"/>, with complete checks up to about 25% of the time.</summary>
+    Frequent,
+    /// <summary>One complete check a day at a chosen time, plus changed folders as they are reported or searched.</summary>
+    Daily,
+    /// <summary>Nothing is read again by itself: only on request.</summary>
+    Manual,
+}
+
 /// <summary>One archive to index.</summary>
 public sealed class RootConfig
 {
+    public const string DefaultUpdateTime = "13:00";
+
     /// <summary>Short stable identifier: lowercase letters, digits, '-' and '_'. Names the index file.</summary>
     public string Id { get; set; } = "";
 
@@ -22,6 +37,41 @@ public sealed class RootConfig
     public string Path { get; set; } = "";
 
     public RootKind Kind { get; set; } = RootKind.Local;
+
+    /// <summary>
+    /// "automatic", "frequent", "daily" or "manual". Kept as text so that a value written by a newer
+    /// version does not make the whole file unreadable: anything unknown counts as automatic.
+    /// </summary>
+    public string Update { get; set; } = "automatic";
+
+    /// <summary>Time of the daily check as "HH:mm", local time. Used only when <see cref="Update"/> is "daily".</summary>
+    public string UpdateTime { get; set; } = DefaultUpdateTime;
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Other { get; set; }
+
+    [JsonIgnore]
+    public UpdateMode Mode
+    {
+        get => ParseMode(Update);
+        set => Update = value.ToString().ToLowerInvariant();
+    }
+
+    /// <summary>The time of the daily check; 13:00 when the text is not a valid time.</summary>
+    [JsonIgnore]
+    public TimeOnly DailyTime => TryParseTime(UpdateTime, out var time) ? time : new TimeOnly(13, 0);
+
+    public static UpdateMode ParseMode(string? text) => text?.Trim().ToLowerInvariant() switch
+    {
+        "frequent" => UpdateMode.Frequent,
+        "daily" => UpdateMode.Daily,
+        "manual" => UpdateMode.Manual,
+        _ => UpdateMode.Automatic,
+    };
+
+    public static bool TryParseTime(string? text, out TimeOnly time) =>
+        TimeOnly.TryParseExact(text?.Trim(), ["HH:mm", "H:mm"], System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out time);
 }
 
 /// <summary>Content of config.json. Unknown properties are kept when the file is saved again.</summary>
@@ -40,6 +90,9 @@ public sealed class AppConfig
     public string Language { get; set; } = "auto";
 
     public int MinScanIntervalMinutes { get; set; } = 5;
+
+    /// <summary>A folder that delivers nothing for this long is skipped and tried again later.</summary>
+    public int FolderTimeoutSeconds { get; set; } = 30;
 
     public List<string> ExcludeNames { get; set; } = [.. DefaultExcludeNames];
 
@@ -71,6 +124,8 @@ public sealed class AppConfig
             root.Id ??= "";
             root.Label ??= "";
             root.Path ??= "";
+            root.Update ??= "automatic";
+            root.UpdateTime ??= RootConfig.DefaultUpdateTime;
         }
         return config;
     }
@@ -104,6 +159,8 @@ public sealed class AppConfig
             if (!ids.Add(root.Id)) problems.Add($"root.id.duplicate:{root.Id}");
             if (string.IsNullOrWhiteSpace(root.Label)) problems.Add($"root.label.empty:{root.Id}");
             else if (!labels.Add(root.Label.Trim())) problems.Add($"root.label.duplicate:{root.Id}");
+            if (root.Mode == UpdateMode.Daily && !RootConfig.TryParseTime(root.UpdateTime, out _))
+                problems.Add($"root.updateTime.invalid:{root.Id}");
             string? full = TryNormalizePath(root.Path);
             if (full is null) { problems.Add($"root.path.invalid:{root.Id}"); continue; }
             foreach (var other in paths)
@@ -113,6 +170,7 @@ public sealed class AppConfig
         }
         if (!global::FolderLeap.Core.Hotkey.TryParse(Hotkey, out _)) problems.Add("hotkey.invalid");
         if (MinScanIntervalMinutes < 1) problems.Add("minScanIntervalMinutes.invalid");
+        if (FolderTimeoutSeconds < 1) problems.Add("folderTimeoutSeconds.invalid");
         return problems;
     }
 

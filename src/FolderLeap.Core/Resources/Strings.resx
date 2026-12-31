@@ -95,9 +95,6 @@
   <data name="Status.EmptyNotAccepted" xml:space="preserve">
     <value>{0}: found empty, the previous index is kept</value>
   </data>
-  <data name="Status.FirstScan" xml:space="preserve">
-    <value>{0}: first scan in progress</value>
-  </data>
   <data name="Status.FailedFolders" xml:space="preserve">
     <value>{0}: {1} folders could not be read</value>
   </data>
@@ -270,5 +267,110 @@
   </data>
   <data name="Dialog.NameChanged" xml:space="preserve">
     <value>The folder changed, but the name box no longer shows what it showed before: check the file name before saving. FolderLeap did not change it.</value>
+  </data>
+  <data name="Status.FirstIndexing" xml:space="preserve">
+    <value>{0}: first indexing, {1} items so far, {2}</value>
+  </data>
+  <data name="Status.Still" xml:space="preserve">
+    <value>, nothing new for {0}</value>
+  </data>
+  <data name="Status.FirstIndexing.Waiting" xml:space="preserve">
+    <value>{0}: first indexing not finished ({1} items so far), it continues shortly</value>
+  </data>
+  <data name="Status.FirstIndexing.Unavailable" xml:space="preserve">
+    <value>{0}: not reachable. The first indexing continues when it is back ({1} items so far)</value>
+  </data>
+  <data name="Status.NotAnswering" xml:space="preserve">
+    <value>{0}: the archive is not answering. FolderLeap tries again every minute; what it has found can be searched</value>
+  </data>
+  <data name="Status.Failed" xml:space="preserve">
+    <value>{0}: the last check stopped because of an error. Next attempt: {1}</value>
+  </data>
+  <data name="Fresh.Updated" xml:space="preserve">
+    <value>Updated {0} ago</value>
+  </data>
+  <data name="Fresh.Next" xml:space="preserve">
+    <value>, next check {0}</value>
+  </data>
+  <data name="Fresh.Manual" xml:space="preserve">
+    <value>, no automatic checks: press F5 or Refresh now</value>
+  </data>
+  <data name="Fresh.NoneYet" xml:space="preserve">
+    <value>, next check not planned yet</value>
+  </data>
+  <data name="Fresh.Checking" xml:space="preserve">
+    <value>, check in progress ({0} items, {1})</value>
+  </data>
+  <data name="Fresh.Indexing" xml:space="preserve">
+    <value>First indexing in progress: {0} items so far, {1}</value>
+  </data>
+  <data name="Fresh.NotYet" xml:space="preserve">
+    <value>Not indexed yet</value>
+  </data>
+  <data name="Fresh.New" xml:space="preserve">
+    <value>It will be indexed after OK</value>
+  </data>
+  <data name="Clock.Now" xml:space="preserve">
+    <value>now</value>
+  </data>
+  <data name="Clock.At" xml:space="preserve">
+    <value>at {0}</value>
+  </data>
+  <data name="Clock.Tomorrow" xml:space="preserve">
+    <value>tomorrow at {0}</value>
+  </data>
+  <data name="Clock.Date" xml:space="preserve">
+    <value>on {0} at {1}</value>
+  </data>
+  <data name="Mode.Automatic" xml:space="preserve">
+    <value>Automatic</value>
+  </data>
+  <data name="Mode.Frequent" xml:space="preserve">
+    <value>Frequent</value>
+  </data>
+  <data name="Mode.Daily" xml:space="preserve">
+    <value>Once a day</value>
+  </data>
+  <data name="Mode.Manual" xml:space="preserve">
+    <value>Only on request</value>
+  </data>
+  <data name="Mode.Automatic.Help" xml:space="preserve">
+    <value>Keeps itself up to date without slowing the PC down. Right for almost every archive.</value>
+  </data>
+  <data name="Mode.Frequent.Help" xml:space="preserve">
+    <value>Checks the whole archive more often. For shared archives that several people change all the time.</value>
+  </data>
+  <data name="Mode.Daily.Help" xml:space="preserve">
+    <value>Checks the whole archive once a day at the time you choose; the folders you search are still read again. For slow PCs or very large archives.</value>
+  </data>
+  <data name="Mode.Manual.Help" xml:space="preserve">
+    <value>After the first indexing nothing is read again until you press F5 or Refresh now. For archives that no longer change.</value>
+  </data>
+  <data name="Settings.Update" xml:space="preserve">
+    <value>Updating:</value>
+  </data>
+  <data name="Settings.UpdateTime" xml:space="preserve">
+    <value>at</value>
+  </data>
+  <data name="Settings.Tab.Diagnostics" xml:space="preserve">
+    <value>Diagnostics</value>
+  </data>
+  <data name="Diag.Intro" xml:space="preserve">
+    <value>What FolderLeap is doing with each archive. If something does not work, press Copy all and send the text to the developer: it is in English and contains no names of archives, folders or files.</value>
+  </data>
+  <data name="Diag.Copy" xml:space="preserve">
+    <value>Copy all</value>
+  </data>
+  <data name="Diag.Copied" xml:space="preserve">
+    <value>Copied: paste it into a message with Ctrl+V</value>
+  </data>
+  <data name="Diag.Refresh" xml:space="preserve">
+    <value>Refresh now</value>
+  </data>
+  <data name="Problem.root.updateTime.invalid" xml:space="preserve">
+    <value>The time of the daily check is not valid: write it as 13:00.</value>
+  </data>
+  <data name="Problem.folderTimeoutSeconds.invalid" xml:space="preserve">
+    <value>The time limit for a folder must be at least 1 second.</value>
   </data>
 </root>

@@ -95,9 +95,6 @@
   <data name="Status.EmptyNotAccepted" xml:space="preserve">
     <value>{0}: risulta vuoto, resta l'indice precedente</value>
   </data>
-  <data name="Status.FirstScan" xml:space="preserve">
-    <value>{0}: prima scansione in corso</value>
-  </data>
   <data name="Status.FailedFolders" xml:space="preserve">
     <value>{0}: {1} cartelle non leggibili</value>
   </data>
@@ -270,5 +267,110 @@
   </data>
   <data name="Dialog.NameChanged" xml:space="preserve">
     <value>La cartella è cambiata, ma la casella del nome non mostra più ciò che mostrava prima: controllare il nome del file prima di salvare. FolderLeap non l'ha modificata.</value>
+  </data>
+  <data name="Status.FirstIndexing" xml:space="preserve">
+    <value>{0}: prima indicizzazione, {1} elementi finora, {2}</value>
+  </data>
+  <data name="Status.Still" xml:space="preserve">
+    <value>, nessuna novità da {0}</value>
+  </data>
+  <data name="Status.FirstIndexing.Waiting" xml:space="preserve">
+    <value>{0}: prima indicizzazione non terminata ({1} elementi finora), riprende a breve</value>
+  </data>
+  <data name="Status.FirstIndexing.Unavailable" xml:space="preserve">
+    <value>{0}: non raggiungibile. La prima indicizzazione riprende quando torna ({1} elementi finora)</value>
+  </data>
+  <data name="Status.NotAnswering" xml:space="preserve">
+    <value>{0}: l'archivio non risponde. FolderLeap riprova ogni minuto; ciò che ha trovato si può cercare</value>
+  </data>
+  <data name="Status.Failed" xml:space="preserve">
+    <value>{0}: l'ultimo controllo si è fermato per un errore. Prossimo tentativo: {1}</value>
+  </data>
+  <data name="Fresh.Updated" xml:space="preserve">
+    <value>Aggiornato {0} fa</value>
+  </data>
+  <data name="Fresh.Next" xml:space="preserve">
+    <value>, prossimo controllo {0}</value>
+  </data>
+  <data name="Fresh.Manual" xml:space="preserve">
+    <value>, nessun controllo automatico: premere F5 o Aggiorna ora</value>
+  </data>
+  <data name="Fresh.NoneYet" xml:space="preserve">
+    <value>, prossimo controllo non ancora fissato</value>
+  </data>
+  <data name="Fresh.Checking" xml:space="preserve">
+    <value>, controllo in corso ({0} elementi, {1})</value>
+  </data>
+  <data name="Fresh.Indexing" xml:space="preserve">
+    <value>Prima indicizzazione in corso: {0} elementi finora, {1}</value>
+  </data>
+  <data name="Fresh.NotYet" xml:space="preserve">
+    <value>Non ancora indicizzato</value>
+  </data>
+  <data name="Fresh.New" xml:space="preserve">
+    <value>Verrà indicizzato dopo OK</value>
+  </data>
+  <data name="Clock.Now" xml:space="preserve">
+    <value>adesso</value>
+  </data>
+  <data name="Clock.At" xml:space="preserve">
+    <value>alle {0}</value>
+  </data>
+  <data name="Clock.Tomorrow" xml:space="preserve">
+    <value>domani alle {0}</value>
+  </data>
+  <data name="Clock.Date" xml:space="preserve">
+    <value>il {0} alle {1}</value>
+  </data>
+  <data name="Mode.Automatic" xml:space="preserve">
+    <value>Automatico</value>
+  </data>
+  <data name="Mode.Frequent" xml:space="preserve">
+    <value>Frequente</value>
+  </data>
+  <data name="Mode.Daily" xml:space="preserve">
+    <value>Una volta al giorno</value>
+  </data>
+  <data name="Mode.Manual" xml:space="preserve">
+    <value>Solo a richiesta</value>
+  </data>
+  <data name="Mode.Automatic.Help" xml:space="preserve">
+    <value>Si tiene aggiornato da solo senza appesantire il PC. Va bene per quasi tutti gli archivi.</value>
+  </data>
+  <data name="Mode.Frequent.Help" xml:space="preserve">
+    <value>Controlla tutto l'archivio più spesso. Per archivi condivisi che più persone modificano di continuo.</value>
+  </data>
+  <data name="Mode.Daily.Help" xml:space="preserve">
+    <value>Controlla tutto l'archivio una volta al giorno all'ora scelta; le cartelle che si cercano vengono comunque rilette. Per PC lenti o archivi molto grandi.</value>
+  </data>
+  <data name="Mode.Manual.Help" xml:space="preserve">
+    <value>Dopo la prima indicizzazione non rilegge nulla finché non si preme F5 o Aggiorna ora. Per archivi che non cambiano più.</value>
+  </data>
+  <data name="Settings.Update" xml:space="preserve">
+    <value>Aggiornamento:</value>
+  </data>
+  <data name="Settings.UpdateTime" xml:space="preserve">
+    <value>alle</value>
+  </data>
+  <data name="Settings.Tab.Diagnostics" xml:space="preserve">
+    <value>Diagnostica</value>
+  </data>
+  <data name="Diag.Intro" xml:space="preserve">
+    <value>Che cosa sta facendo FolderLeap con ogni archivio. Se qualcosa non funziona, premere Copia tutto e mandare il testo allo sviluppatore: è in inglese e non contiene nomi di archivi, cartelle o file.</value>
+  </data>
+  <data name="Diag.Copy" xml:space="preserve">
+    <value>Copia tutto</value>
+  </data>
+  <data name="Diag.Copied" xml:space="preserve">
+    <value>Copiato: incollarlo in un messaggio con Ctrl+V</value>
+  </data>
+  <data name="Diag.Refresh" xml:space="preserve">
+    <value>Aggiorna ora</value>
+  </data>
+  <data name="Problem.root.updateTime.invalid" xml:space="preserve">
+    <value>L'ora del controllo giornaliero non è valida: scriverla come 13:00.</value>
+  </data>
+  <data name="Problem.folderTimeoutSeconds.invalid" xml:space="preserve">
+    <value>Il tempo limite per una cartella deve essere di almeno 1 secondo.</value>
   </data>
 </root>

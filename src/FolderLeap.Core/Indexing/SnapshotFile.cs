@@ -97,7 +97,7 @@ public static class SnapshotFile
         }
     }
 
-    sealed class HashingWriter(Stream stream, IncrementalHash hash)
+    internal sealed class HashingWriter(Stream stream, IncrementalHash hash)
     {
         readonly byte[] _buffer = new byte[1 << 16];
         int _used;
@@ -149,7 +149,7 @@ public static class SnapshotFile
         }
     }
 
-    ref struct Reader(ReadOnlySpan<byte> data)
+    internal ref struct Reader(ReadOnlySpan<byte> data)
     {
         ReadOnlySpan<byte> _data = data;
 

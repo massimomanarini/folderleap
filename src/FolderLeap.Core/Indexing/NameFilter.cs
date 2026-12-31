@@ -18,6 +18,9 @@ public sealed class NameFilter
         _patterns = patterns.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToArray();
     }
 
+    /// <summary>Identifies this set of patterns: two filters with the same signature exclude the same names.</summary>
+    public string Signature => string.Join('\n', _patterns).ToLowerInvariant();
+
     public bool IsExcluded(ReadOnlySpan<char> name)
     {
         foreach (var pattern in _patterns)

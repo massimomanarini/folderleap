@@ -27,4 +27,22 @@ public sealed class FileLog(string path, long maxBytes = 1_000_000)
             // Logging must never break the program.
         }
     }
+
+    /// <summary>The last lines written, oldest first. Empty when the file cannot be read.</summary>
+    public List<string> Tail(int lines)
+    {
+        try
+        {
+            lock (_gate)
+            {
+                if (!File.Exists(path)) return [];
+                var all = File.ReadAllLines(path);
+                return all.Skip(Math.Max(0, all.Length - lines)).ToList();
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
 }

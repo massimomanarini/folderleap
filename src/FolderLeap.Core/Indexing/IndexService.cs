@@ -1,54 +1,41 @@
 namespace FolderLeap.Core;
 
-public sealed class IndexServiceOptions
-{
-    /// <summary>Shortest time between two periodic scans of a root.</summary>
-    public TimeSpan MinScanInterval { get; set; } = TimeSpan.FromMinutes(5);
-
-    /// <summary>The interval is at least this many times the duration of the last scan (20 = about 5% of the time).</summary>
-    public int IntervalFactor { get; set; } = 20;
-
-    /// <summary>File system notifications are collected for this long before a scan starts.</summary>
-    public TimeSpan WatcherDebounce { get; set; } = TimeSpan.FromSeconds(2);
-
-    /// <summary>
-    /// A scan started by notifications never begins sooner than this after the previous one ended,
-    /// and never sooner than <see cref="IntervalFactor"/> times the duration of that scan.
-    /// </summary>
-    public TimeSpan WatcherMinGap { get; set; } = TimeSpan.FromSeconds(10);
-
-    public bool UseWatchers { get; set; } = true;
-
-    /// <summary>Time to wait after a scan before the next periodic one.</summary>
-    public TimeSpan PeriodicInterval(TimeSpan lastScanDuration) => Longest(MinScanInterval, Budget(lastScanDuration));
-
-    /// <summary>
-    /// Shortest time between the end of a scan and the start of one triggered by notifications.
-    /// It follows the same budget as periodic scans: on a root where something always changes,
-    /// scanning still takes at most one part in <see cref="IntervalFactor"/> of the time.
-    /// </summary>
-    public TimeSpan NotificationGap(TimeSpan lastScanDuration) => Longest(WatcherMinGap, Budget(lastScanDuration));
-
-    TimeSpan Budget(TimeSpan lastScanDuration) =>
-        lastScanDuration <= TimeSpan.Zero ? TimeSpan.Zero : lastScanDuration * Math.Max(1, IntervalFactor);
-
-    static TimeSpan Longest(TimeSpan a, TimeSpan b) => a > b ? a : b;
-}
-
 /// <summary>
-/// Keeps a <see cref="Catalog"/> up to date in the background: one low-priority thread per root that
-/// scans at start, then periodically, on request, and shortly after the file system reports a change.
-/// Notifications only bring a scan forward; they are never the only source of updates.
+/// Keeps a <see cref="Catalog"/> up to date in the background. For each root, one thread that mostly
+/// sleeps and decides what to do next (<see cref="UpdateSchedule"/>): start a complete scan on a thread
+/// of its own, or read again a few folders — the ones the file system reported as changed and the ones
+/// of the first results of the last search. Notifications are never the only source of updates.
 /// </summary>
 public sealed class IndexService : IDisposable
 {
+    const int BatchSize = 500;
+
     sealed class Worker
     {
         public required string RootId;
         public required string RootPath;
+        public UpdateMode Mode;
+        public TimeOnly DailyTime;
         public Thread? Thread;
-        public readonly AutoResetEvent Refresh = new(false);
-        public readonly AutoResetEvent Dirty = new(false);
+        public Thread? ScanThread;
+        public readonly AutoResetEvent Wake = new(false);
+        public readonly Lock Gate = new();
+        // Everything below is read and written with Gate held.
+        public bool AtProgramStart;
+        public bool RefreshRequested;
+        public bool ScanWanted;
+        public bool ScanRunning;
+        public DateTime? LastAttemptEndUtc;
+        public int Failures;
+        public readonly HashSet<string> Dirty = new(StringComparer.Ordinal);
+        public long DirtySince;
+        public List<string>? Freshen;
+        public long FreshenAt;
+        public readonly Dictionary<string, long> FreshenMemo = new(StringComparer.Ordinal);
+        public long NextUpdate;
+        public bool SaveCheck;
+        public int Notifications;
+        public string WatcherState = "off";
         public FileSystemWatcher? Watcher;
     }
 
@@ -57,13 +44,19 @@ public sealed class IndexService : IDisposable
     readonly NameFilter _filter;
     readonly string _dataDirectory;
     readonly Action<string> _log;
+    readonly TimeProvider _time;
     readonly ManualResetEvent _stop = new(false);
     readonly CancellationTokenSource _cancel = new();
     readonly List<Worker> _workers = [];
+    DateTime _startUtc;
     bool _started, _disposed;
 
+    /// <param name="atProgramStart">
+    /// False when the service replaces another one in a running program (after a change of settings):
+    /// then archives that already have an index are not scanned at once, but when their turn comes.
+    /// </param>
     public IndexService(Catalog catalog, IEnumerable<RootConfig> roots, NameFilter filter,
-        IndexServiceOptions? options = null, Action<string>? log = null)
+        IndexServiceOptions? options = null, Action<string>? log = null, TimeProvider? timeProvider = null, bool atProgramStart = true)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(roots);
@@ -73,76 +66,342 @@ public sealed class IndexService : IDisposable
         _dataDirectory = Path.GetFullPath(catalog.DataDirectory);
         _options = options ?? new IndexServiceOptions();
         _log = log ?? (_ => { });
-        foreach (var root in roots) _workers.Add(new Worker { RootId = root.Id, RootPath = root.Path });
+        _time = timeProvider ?? TimeProvider.System;
+        foreach (var root in roots)
+            _workers.Add(new Worker
+            {
+                RootId = root.Id,
+                RootPath = root.Path,
+                Mode = root.Mode,
+                DailyTime = root.DailyTime,
+                AtProgramStart = atProgramStart,
+            });
     }
 
-    /// <summary>Starts the background threads. Each root is scanned at once.</summary>
+    DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
+
+    /// <summary>Starts the background threads.</summary>
     public void Start()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_started) return;
         _started = true;
+        _startUtc = UtcNow;
         foreach (var worker in _workers)
         {
             worker.Thread = new Thread(() => Run(worker))
             {
                 IsBackground = true,
                 Priority = ThreadPriority.BelowNormal,
-                Name = "FolderLeap scan " + worker.RootId,
+                Name = "FolderLeap archive",
             };
             worker.Thread.Start();
         }
     }
 
-    /// <summary>Scans now: one root, or all of them when <paramref name="rootId"/> is null.</summary>
+    /// <summary>Scans completely now: one root, or all of them when <paramref name="rootId"/> is null. Works in every mode.</summary>
     public void RefreshNow(string? rootId = null)
     {
         if (_disposed) return;
         foreach (var worker in _workers)
-            if (rootId is null || worker.RootId == rootId) worker.Refresh.Set();
+        {
+            if (rootId is not null && worker.RootId != rootId) continue;
+            lock (worker.Gate)
+                if (!worker.ScanRunning) worker.RefreshRequested = true;
+            worker.Wake.Set();
+        }
+    }
+
+    /// <summary>Changes how a root is kept up to date, without restarting anything.</summary>
+    public void SetSchedule(string rootId, UpdateMode mode, TimeOnly dailyTime)
+    {
+        if (_disposed) return;
+        foreach (var worker in _workers)
+        {
+            if (worker.RootId != rootId) continue;
+            lock (worker.Gate)
+            {
+                worker.Mode = mode;
+                worker.DailyTime = dailyTime;
+            }
+            worker.Wake.Set();
+        }
+    }
+
+    /// <summary>
+    /// The user is looking at results in these folders: read them again shortly, so that something that
+    /// has just arrived there shows up even when no notification came. A new request replaces the one
+    /// before it. Does nothing for archives in manual mode or still at their first indexing.
+    /// </summary>
+    public void RequestFreshen(IEnumerable<string> folderPaths)
+    {
+        ArgumentNullException.ThrowIfNull(folderPaths);
+        if (_disposed) return;
+        var paths = folderPaths.ToList();
+        foreach (var worker in _workers)
+        {
+            var mine = paths.Where(p => PathScope.Contains(worker.RootPath, p)).ToList();
+            if (mine.Count == 0) continue;
+            lock (worker.Gate)
+            {
+                if (worker.Mode == UpdateMode.Manual) continue;
+                worker.Freshen = mine;
+                worker.FreshenAt = Environment.TickCount64 + (long)_options.FreshenDelay.TotalMilliseconds;
+            }
+            worker.Wake.Set();
+        }
+    }
+
+    /// <summary>The state of every root, with what only the service knows: mode, next complete scan, notifications.</summary>
+    public List<RootStatus> GetStatuses()
+    {
+        var statuses = _catalog.GetStatuses();
+        var now = UtcNow;
+        for (int i = 0; i < statuses.Count; i++)
+        {
+            var worker = _workers.FirstOrDefault(w => w.RootId == statuses[i].Id);
+            if (worker is null) continue;
+            lock (worker.Gate)
+            {
+                DateTime? next = worker.ScanRunning || !_started ? null : NextScan(worker, statuses[i], now);
+                if (next < now) next = now;
+                statuses[i] = statuses[i] with
+                {
+                    Mode = worker.Mode,
+                    NextCheckUtc = next,
+                    Notifications = worker.WatcherState,
+                    NotificationsReceived = worker.Notifications,
+                    FoldersWaiting = worker.Dirty.Count,
+                };
+            }
+        }
+        return statuses;
+    }
+
+    /// <summary>Gate held.</summary>
+    DateTime? NextScan(Worker worker, RootStatus status, DateTime now)
+    {
+        if (worker.RefreshRequested) return DateTime.MinValue;
+        var input = new ScheduleInput(worker.Mode, worker.DailyTime, status.State, status.HasCompleteIndex, status.IndexTimeUtc,
+            status.LastScanDuration ?? TimeSpan.Zero, worker.LastAttemptEndUtc, worker.Failures, worker.AtProgramStart,
+            worker.ScanWanted, _startUtc);
+        return UpdateSchedule.NextFullScan(input, _options, _time.LocalTimeZone, now);
     }
 
     void Run(Worker worker)
     {
         var token = _cancel.Token;
-        WaitHandle[] handles = [_stop, worker.Refresh, worker.Dirty];
+        WaitHandle[] handles = [_stop, worker.Wake];
         while (!token.IsCancellationRequested)
         {
-            EnsureWatcher(worker);
-            worker.Dirty.Reset();           // whatever was reported so far is covered by the scan that starts now
-            var duration = TimeSpan.Zero;
             try
             {
-                long started = Environment.TickCount64;
-                _catalog.Scan(worker.RootId, token);
-                duration = TimeSpan.FromMilliseconds(Environment.TickCount64 - started);
+                EnsureWatcher(worker);
+                var status = _catalog.GetStatus(worker.RootId);
+                var now = UtcNow;
+                long ticks = Environment.TickCount64;
+                var wait = TimeSpan.FromHours(1);
+                bool startScan = false;
+                List<string>? batch = null;
+                int subfolders = 0;
+                lock (worker.Gate)
+                {
+                    if (!worker.ScanRunning)
+                    {
+                        DateTime? due = NextScan(worker, status, now);
+                        if (due <= now)
+                        {
+                            startScan = true;
+                            worker.ScanRunning = true;
+                            worker.AtProgramStart = worker.RefreshRequested = worker.ScanWanted = false;
+                        }
+                        else if (due is DateTime time && time - now < wait)
+                        {
+                            wait = time - now;
+                        }
+                    }
+                    if (!startScan && status.HasCompleteIndex && worker.Mode != UpdateMode.Manual)
+                    {
+                        long ready = long.MaxValue;
+                        if (worker.Dirty.Count > 0) ready = worker.DirtySince + (long)_options.WatcherDebounce.TotalMilliseconds;
+                        if (worker.Freshen is not null) ready = Math.Min(ready, worker.FreshenAt);
+                        if (ready != long.MaxValue)
+                        {
+                            ready = Math.Max(ready, worker.NextUpdate);
+                            if (ticks >= ready) batch = TakeBatch(worker, ticks, out subfolders);
+                            else wait = Shortest(wait, TimeSpan.FromMilliseconds(ready - ticks));
+                        }
+                    }
+                    else if (worker.Mode == UpdateMode.Manual)
+                    {
+                        worker.Dirty.Clear();
+                        worker.Freshen = null;
+                    }
+                    if (worker.SaveCheck) wait = Shortest(wait, TimeSpan.FromMinutes(1));
+                }
+
+                if (startScan)
+                {
+                    StartScan(worker);
+                    continue;
+                }
+                if (batch is { Count: > 0 })
+                {
+                    UpdateFolders(worker, batch, subfolders, token);
+                    continue;
+                }
+                if (worker.SaveCheck && !_catalog.SaveIfDue(worker.RootId))
+                    lock (worker.Gate) worker.SaveCheck = false;
+
+                if (wait < TimeSpan.FromMilliseconds(1)) wait = TimeSpan.FromMilliseconds(1);
+                if (WaitHandle.WaitAny(handles, wait) == 0) return;
             }
             catch (OperationCanceledException)
             {
                 return;
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not OutOfMemoryException)
             {
-                // A scan must never take the program down. No message: it could contain a path.
-                _log($"root {worker.RootId}: scan failed, {e.GetType().Name}");
+                _log($"archive worker error, {e.GetType().Name}");
+                if (_stop.WaitOne(TimeSpan.FromMinutes(1))) return;
             }
-
-            long scanEnd = Environment.TickCount64;
-            int signal = WaitHandle.WaitAny(handles, _options.PeriodicInterval(duration));
-            if (signal == 0) return;
-            if (signal != 2) continue;      // timeout or explicit refresh: scan now
-
-            // Notifications: let them settle, and stay within the same time budget as periodic scans.
-            // An explicit refresh cuts the wait short.
-            long earliest = scanEnd + (long)_options.NotificationGap(duration).TotalMilliseconds;
-            long wait = Math.Max((long)_options.WatcherDebounce.TotalMilliseconds, earliest - Environment.TickCount64);
-            if (WaitHandle.WaitAny([_stop, worker.Refresh], TimeSpan.FromMilliseconds(wait)) == 0) return;
         }
+    }
+
+    static TimeSpan Shortest(TimeSpan a, TimeSpan b) => a < b ? a : b;
+
+    /// <summary>The folders to read now. Gate held.</summary>
+    List<string> TakeBatch(Worker worker, long ticks, out int subfolders)
+    {
+        var batch = new List<string>();
+        subfolders = 0;
+        if (worker.Freshen is { } freshen && ticks >= worker.FreshenAt)
+        {
+            worker.Freshen = null;
+            if (worker.FreshenMemo.Count > 2000) worker.FreshenMemo.Clear();
+            long memory = (long)_options.FreshenMemory.TotalMilliseconds;
+            foreach (var path in freshen)
+            {
+                if (worker.FreshenMemo.TryGetValue(path, out long last) && ticks - last < memory) continue;
+                worker.FreshenMemo[path] = ticks;
+                batch.Add(path);
+            }
+            if (batch.Count > 0) subfolders = _options.FreshenSubfolders;
+        }
+        if (worker.Dirty.Count > 0 && ticks >= worker.DirtySince + (long)_options.WatcherDebounce.TotalMilliseconds)
+        {
+            foreach (var path in worker.Dirty.Take(BatchSize).ToList())
+            {
+                worker.Dirty.Remove(path);
+                batch.Add(path);
+            }
+            worker.DirtySince = ticks;      // what is left waits for the next round
+        }
+        return batch;
+    }
+
+    void UpdateFolders(Worker worker, List<string> batch, int subfolders, CancellationToken token)
+    {
+        long started = Environment.TickCount64;
+        var outcome = _catalog.UpdateFolders(worker.RootId, batch, token, subfolders);
+        long ended = Environment.TickCount64;
+        lock (worker.Gate)
+        {
+            // Reading folders, like scanning, takes at most one part in the factor of the mode.
+            var cost = TimeSpan.FromMilliseconds(ended - started);
+            worker.NextUpdate = ended + (long)_options.FolderUpdateGap(cost, worker.Mode).TotalMilliseconds;
+            switch (outcome)
+            {
+                case UpdateOutcome.Updated:
+                    worker.SaveCheck = true;
+                    break;
+                case UpdateOutcome.HeldBack:
+                case UpdateOutcome.RootUnavailable:
+                    worker.ScanWanted = true;       // a complete scan decides, by rule 3
+                    break;
+                case UpdateOutcome.Superseded:
+                case UpdateOutcome.NotReady:
+                    AddDirty(worker, batch);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Gate held.</summary>
+    void AddDirty(Worker worker, IEnumerable<string> folders)
+    {
+        foreach (var folder in folders)
+        {
+            if (worker.Dirty.Count >= _options.MaxWaitingFolders)
+            {
+                // Too many to follow one by one: a complete scan covers them all.
+                worker.Dirty.Clear();
+                worker.ScanWanted = true;
+                return;
+            }
+            if (worker.Dirty.Count == 0) worker.DirtySince = Environment.TickCount64;
+            worker.Dirty.Add(folder);
+        }
+    }
+
+    void StartScan(Worker worker)
+    {
+        var token = _cancel.Token;
+        var thread = new Thread(() =>
+        {
+            ScanOutcome? outcome = null;
+            try
+            {
+                outcome = _catalog.Scan(worker.RootId, token);
+            }
+            catch (OperationCanceledException)
+            {
+                // The program is closing.
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                _log($"scan thread error, {e.GetType().Name}");
+                outcome = ScanOutcome.Failed;
+            }
+            List<string> touched = [];
+            try
+            {
+                touched = _catalog.TakeTouchedFolders(worker.RootId);
+            }
+            catch (ArgumentException)
+            {
+            }
+            lock (worker.Gate)
+            {
+                worker.ScanRunning = false;
+                worker.LastAttemptEndUtc = UtcNow;
+                worker.Failures = outcome == ScanOutcome.Failed ? worker.Failures + 1 : 0;
+                // A request made while this scan was running is covered by it, except for the folders
+                // that were updated in the meantime: those are read once more.
+                if (outcome is not null) AddDirty(worker, touched);
+            }
+            if (!_disposed) worker.Wake.Set();
+        })
+        {
+            IsBackground = true,
+            Priority = ThreadPriority.BelowNormal,
+            Name = "FolderLeap scan",
+        };
+        worker.ScanThread = thread;
+        thread.Start();
     }
 
     void EnsureWatcher(Worker worker)
     {
-        if (!_options.UseWatchers || worker.Watcher is not null) return;
+        bool wanted;
+        lock (worker.Gate) wanted = _options.UseWatchers && worker.Mode != UpdateMode.Manual;
+        if (!wanted)
+        {
+            DisposeWatcher(Interlocked.Exchange(ref worker.Watcher, null));
+            lock (worker.Gate) worker.WatcherState = "off";
+            return;
+        }
+        if (worker.Watcher is not null) return;
         try
         {
             if (!Directory.Exists(worker.RootPath)) return;
@@ -159,18 +418,26 @@ public sealed class IndexService : IDisposable
             watcher.Error += (_, _) => OnWatcherError(worker, watcher);
             watcher.EnableRaisingEvents = true;
             worker.Watcher = watcher;
+            lock (worker.Gate) worker.WatcherState = "on";
         }
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException
                                       or PlatformNotSupportedException or InvalidOperationException)
         {
-            _log($"root {worker.RootId}: no change notifications, {e.GetType().Name}");
+            bool isNew;
+            lock (worker.Gate)
+            {
+                isNew = worker.WatcherState != e.GetType().Name;
+                worker.WatcherState = e.GetType().Name;
+            }
+            if (isNew) _log($"archive {_workers.IndexOf(worker) + 1}: no change notifications, {e.GetType().Name}");
         }
     }
 
     /// <summary>
     /// Tells the service that something was created, deleted or renamed under a root, as a file system
-    /// notification does: the next scan of that root is brought forward. Ignored when the path has an
-    /// excluded name or lies in FolderLeap's own data folder. Null means "something, somewhere".
+    /// notification does: the folder that contains it is read again shortly. Ignored when the path has an
+    /// excluded name or lies in FolderLeap's own data folder. Null means "something, somewhere": a
+    /// complete scan is brought forward, within the limits of the mode.
     /// </summary>
     public void ReportChange(string rootId, string? fullPath)
     {
@@ -181,25 +448,47 @@ public sealed class IndexService : IDisposable
     void OnChange(Worker worker, string? fullPath)
     {
         if (_disposed) return;
-        if (fullPath is not null)
+        bool wake;
+        if (fullPath is null)
         {
-            if (_filter.IsExcluded(Path.GetFileName(fullPath.AsSpan()))) return;
-            // The program's own index and log files: reacting to them would make every scan cause the next one.
-            if (PathScope.Contains(_dataDirectory, fullPath)) return;
+            lock (worker.Gate)
+            {
+                worker.Notifications++;
+                worker.ScanWanted = true;
+            }
+            worker.Wake.Set();
+            return;
         }
-        worker.Dirty.Set();
+        if (_filter.IsExcluded(Path.GetFileName(fullPath.AsSpan()))) return;
+        // The program's own index and log files: reacting to them would make every save cause more work.
+        if (PathScope.Contains(_dataDirectory, fullPath)) return;
+        string folder = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(fullPath)) ?? worker.RootPath;
+        if (!PathScope.Contains(worker.RootPath, folder)) folder = worker.RootPath;
+        lock (worker.Gate)
+        {
+            worker.Notifications++;
+            if (worker.Mode == UpdateMode.Manual) return;
+            wake = worker.Dirty.Count == 0;
+            bool wanted = worker.ScanWanted;
+            AddDirty(worker, [folder]);
+            wake |= worker.ScanWanted != wanted;
+        }
+        if (wake) worker.Wake.Set();
     }
 
     void OnWatcherError(Worker worker, FileSystemWatcher watcher)
     {
-        // Buffer overflow or the root went away: events were lost. Scan, and build a new watcher next time.
+        // Buffer overflow or the root went away: events were lost. Build a new watcher next time.
         if (_disposed) return;
-        if (ReferenceEquals(Interlocked.CompareExchange(ref worker.Watcher, null, watcher), watcher))
-        {
-            // Not from inside its own callback.
-            ThreadPool.QueueUserWorkItem(static w => { try { w.Dispose(); } catch (Exception) { } }, watcher, false);
-        }
-        worker.Dirty.Set();
+        if (ReferenceEquals(Interlocked.CompareExchange(ref worker.Watcher, null, watcher), watcher)) DisposeWatcher(watcher);
+        OnChange(worker, null);
+    }
+
+    static void DisposeWatcher(FileSystemWatcher? watcher)
+    {
+        if (watcher is null) return;
+        // Not from inside its own callback.
+        ThreadPool.QueueUserWorkItem(static w => { try { w.Dispose(); } catch (Exception) { } }, watcher, false);
     }
 
     public void Dispose()
@@ -212,7 +501,25 @@ public sealed class IndexService : IDisposable
         {
             try { Interlocked.Exchange(ref worker.Watcher, null)?.Dispose(); } catch (Exception) { }
         }
-        foreach (var worker in _workers) worker.Thread?.Join(TimeSpan.FromSeconds(5));
-        _cancel.Dispose();
+        // A scan saves what it found before it ends; a call that never returns is not waited for.
+        var deadline = DateTime.UtcNow.AddSeconds(8);
+        foreach (var worker in _workers)
+        {
+            worker.Thread?.Join(Remaining(deadline));
+            worker.ScanThread?.Join(Remaining(deadline));
+        }
+        try
+        {
+            _catalog.Flush();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    static TimeSpan Remaining(DateTime deadline)
+    {
+        var left = deadline - DateTime.UtcNow;
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
 }
