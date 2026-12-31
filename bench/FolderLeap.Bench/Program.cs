@@ -70,12 +70,35 @@ foreach (var (clients, filesFactor) in sizes)
         build = Math.Min(build, watch.Elapsed.TotalMilliseconds);
     }
 
+    // What an update of single folders costs besides reading them: the list becomes a tree, the tree a list again.
+    try
+    {
+        var snapshot = new RootSnapshot("/bench", DateTime.UtcNow, names.ToArray(), parents.ToArray(), isDir.ToArray());
+        double toTree = double.MaxValue, toList = double.MaxValue;
+        for (int i = 0; i < 3; i++)
+        {
+            var watch = Stopwatch.StartNew();
+            var tree = FolderTree.FromSnapshot(snapshot);
+            toTree = Math.Min(toTree, watch.Elapsed.TotalMilliseconds);
+            watch.Restart();
+            var again = tree.ToSnapshot("/bench", DateTime.UtcNow, out _);
+            toList = Math.Min(toList, watch.Elapsed.TotalMilliseconds);
+            if (again.Count != snapshot.Count) throw new InvalidOperationException("The tree lost entries.");
+        }
+        Console.WriteLine($"\n{snapshot.Count:N0} entries   folder update: list to tree {toTree:F0} ms, tree to list {toList:F0} ms (plus one index build)");
+    }
+    catch (ArgumentException)
+    {
+        // The made-up data of the largest size repeats a name inside a folder, which a real folder cannot do.
+        Console.WriteLine("\nfolder update: not measured, the made-up data has two equal names in one folder");
+    }
+
     // Memory: everything the index keeps alive, original names included.
     names = [];
     parents = [];
     isDir = [];
     long memory = GC.GetTotalMemory(true) - baseline;
-    Console.WriteLine($"\n{index.Count:N0} entries   build {build:F0} ms   index memory {memory / 1048576.0:F1} MB");
+    Console.WriteLine($"{index.Count:N0} entries   build {build:F0} ms   index memory {memory / 1048576.0:F1} MB");
 
     foreach (var query in queries)
         for (int i = 0; i < 120; i++) index.Search(query, 50);

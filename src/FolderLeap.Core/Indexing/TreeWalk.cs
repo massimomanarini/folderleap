@@ -294,10 +294,9 @@ public sealed class TreeWalk
                 bool rootGone = false;
                 try
                 {
-                    int seen = 0;
                     foreach (var item in _lister.List(path))
                     {
-                        if ((++seen & 63) == 0) Beat();
+                        Beat();     // at every entry: a folder that delivers slowly, one entry at a time, is not blocked
                         if (!_filter.IsExcluded(item.Name)) items.Add(item);
                     }
                     Beat();

@@ -336,12 +336,12 @@ public static class IndexingTests
         runner.Test("a huge folder that keeps delivering entries is not taken for blocked", () =>
         {
             using var world = new World();
-            for (int i = 0; i < 400; i++) world.Archive.Add($"grande/file {i:000}.pdf");
-            world.Options.Walk.FolderTimeout = TimeSpan.FromMilliseconds(250);
-            world.Archive.EntryDelay = TimeSpan.FromMilliseconds(3);        // over a second in all, 3 ms at a time
+            for (int i = 0; i < 150; i++) world.Archive.Add($"grande/file {i:000}.pdf");
+            world.Options.Walk.FolderTimeout = TimeSpan.FromMilliseconds(400);
+            world.Archive.EntryDelay = TimeSpan.FromMilliseconds(8);        // over a second in all, a few ms at a time
             var catalog = world.NewCatalog();
             Check.Equal(ScanOutcome.Updated, catalog.Scan("segreto"));
-            Check.Equal(401, Status(catalog).EntryCount);
+            Check.Equal(151, Status(catalog).EntryCount);
             Check.Equal(0, Status(catalog).TimedOutDirectories);
         });
 
