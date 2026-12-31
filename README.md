@@ -10,7 +10,7 @@ Instant folder and file search for Windows. Type two words, land in the right fo
 
 ![Attaching a file in Gmail: the file dialog opens, two words in FolderLeap, Enter, and the dialog is in the right folder](docs/images/demo.gif)
 
-> **Status: public preview.** Search, tray icon, hotkey, settings, Open and Save dialogs, and drag and drop work on Windows 11. Old-style file dialogs and folder pickers are not driven: FolderLeap copies the path for you to paste. What has been tested with which program is in the [compatibility table](docs/compatibility.md). Versions 0.1.1 and 0.1.2 changed how archives are indexed and kept up to date: that part passes the automatic tests, but it has not been checked by hand on real disks yet, and the figures below come from a benchmark. The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
+> **Status: public preview.** Search, tray icon, hotkey, settings, Open and Save dialogs, and drag and drop work on Windows 11. Old-style file dialogs and folder pickers are not driven: FolderLeap copies the path for you to paste. What has been tested with which program is in the [compatibility table](docs/compatibility.md). The figures below come from a benchmark on made-up data, not from a real disk. The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
 
 ## Download
 

@@ -323,7 +323,7 @@ Una cartella che non risponde mai non si può provocare a mano: quel caso è cop
 
 ## 6 ter. Controlli manuali della versione 0.1.2: indice in due parti, riposo, esclusioni
 
-Come per la 0.1.1: **nessuna persona ha ancora visto funzionare nulla di ciò che segue**. È provato dai test di Core (su Linux e su Windows) e dall'avvio automatico del programma su GitHub, che crea un file e controlla che venga raccolto rileggendo la sua cartella, senza rifare l'indice. I controlli sono in ordine di importanza: i primi otto dicono se la versione fa ciò per cui è nata.
+Il 31/12/2026 il titolare ha provato la 0.1.2 sul suo PC e ha riferito che funziona bene, senza indicare i singoli controlli: **vanno ancora riportati uno per uno**, soprattutto quelli con un numero da annotare. È provato dai test di Core (su Linux e su Windows) e dall'avvio automatico del programma su GitHub, che crea un file e controlla che venga raccolto rileggendo la sua cartella, senza rifare l'indice. I controlli sono in ordine di importanza: i primi otto dicono se la versione fa ciò per cui è nata.
 
 Serve l'intero disco `C:\` tra gli archivi. Dove si parla di "Diagnostica" si intende Impostazioni → scheda Diagnostica: le prime righe dicono quanta memoria usa il programma, quanto tempo di processore ha consumato dall'avvio e se la finestra di ricerca è aperta o chiusa. Il log è `%LOCALAPPDATA%\FolderLeap\log.txt`.
 

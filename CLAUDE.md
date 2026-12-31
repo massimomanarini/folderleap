@@ -71,7 +71,7 @@ Per creare installer e zip: `docs/releasing.md`, "Compilare l'installer a mano".
 
 ## Stato al 31/12/2026
 
-Versioni: **0.1.0**, prima anteprima pubblica, creata a mano sul PC del titolare il 30/12/2026; **0.1.1**, unita a `main` il 31/12/2026, con i file creati dal flusso di rilascio di GitHub; **0.1.2**, sul ramo `stage-6-live-index`, non unita e non pubblicata. La pubblicazione la decide il titolare: lo stato vero è nella pagina delle release.
+Versioni: **0.1.0**, prima anteprima pubblica, creata a mano sul PC del titolare il 30/12/2026; **0.1.1**, unita a `main` il 31/12/2026, con i file creati dal flusso di rilascio di GitHub; **0.1.2**, unita a `main` lo stesso giorno. La pubblicazione la decide il titolare: lo stato vero è nella pagina delle release.
 
 La **0.1.1** rifà l'indicizzazione (`docs/spec.md`, sezione 5): a livelli e cercabile mentre procede, riprendibile dopo un'interruzione, avanzamento nella riga di stato, cartelle che non rispondono saltate e riprovate, notifiche e ricerche che fanno rileggere solo le cartelle interessate, modalità di aggiornamento per archivio, scheda Diagnostica.
 
@@ -85,7 +85,7 @@ La **0.1.2** cambia il modo in cui l'indice resta aggiornato (`docs/spec.md`, se
 
 **Funziona su Windows 11 (0.1.0, provato dal titolare):** ricerca, icona, scorciatoia, impostazioni, finestre Apri e Salva di nuovo tipo, trascinamento, installazione con il setup e disinstallazione. Provato anche su un intero disco di circa 680.000 elementi, e installato su alcuni PC con Google Drive in streaming: su quasi tutti indicizza e funziona; su uno dopo 40 minuti la prima scansione non era finita, senza modo di capire perché (da qui la 0.1.1). Il log di quel PC non è ancora stato visto: la causa non è nota.
 
-**0.1.1 e 0.1.2, provate solo in automatico:** i test di Core (Linux e Windows) e, su GitHub, compilazione dell'App, pacchetti, installer, finestre vere e avvio, compreso un file nuovo raccolto rileggendo la sua cartella senza rifare l'indice. **Nessun esito di prove a mano è stato riferito, per nessuna delle due**: finestra di ricerca durante l'indicizzazione, impostazioni con le modalità, scheda Diagnostica (`docs/testing.md`, sezione 6 bis); riposo a finestra chiusa, scheda Esclusioni, memoria (sezione 6 ter). Le misure della 0.1.2 nella sezione 7 della specifica vengono dal benchmark, con un disco inventato tenuto in memoria: **nulla è stato misurato su un disco vero**.
+**0.1.2:** il titolare l'ha provata sul suo PC con Windows 11 il 31/12/2026 e ha riferito che funziona bene, senza riportare i singoli controlli né i numeri della Diagnostica. **Provato in automatico, per la 0.1.1 e la 0.1.2:** i test di Core (Linux e Windows) e, su GitHub, compilazione dell'App, pacchetti, installer, finestre vere e avvio, compreso un file nuovo raccolto rileggendo la sua cartella senza rifare l'indice. **Restano da riportare uno per uno**: finestra di ricerca durante l'indicizzazione, impostazioni con le modalità, scheda Diagnostica (`docs/testing.md`, sezione 6 bis); riposo a finestra chiusa, scheda Esclusioni, memoria (sezione 6 ter). Le misure della 0.1.2 nella sezione 7 della specifica vengono dal benchmark, con un disco inventato tenuto in memoria: **nulla è stato misurato su un disco vero**.
 
 **Mai provato, o non confermato:**
 - la 0.1.1 e la 0.1.2 su Google Drive in streaming, e sul PC lento che ha fatto nascere la 0.1.1;
