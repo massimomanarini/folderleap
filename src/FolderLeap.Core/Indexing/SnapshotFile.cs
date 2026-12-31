@@ -168,7 +168,7 @@ public static class SnapshotFile
 
             TextNormalizer.EnsureSupported();
             // Every entry takes 9 bytes plus two for each character of its name; a plain name takes one byte for each.
-            var builder = new BaseBuilder(count + 1, (int)Math.Min((reader.Remaining - 9L * count) / 2 + label.Length * 3 + 64, Array.MaxLength / 2));
+            var builder = new BaseBuilder(count + 1, (reader.Remaining - 9L * count) / 2 + label.Length * 3);
             builder.Add(label, -1, true);
             var isDir = new bool[count];
             var previous = new char[MaxNameLength];

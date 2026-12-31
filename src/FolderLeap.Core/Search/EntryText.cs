@@ -163,7 +163,10 @@ internal struct ByteBuffer(int capacity)
 
     void Grow(int count)
     {
-        long wanted = Math.Max((long)_items.Length * 2, Length + (long)count);
+        // A large text grows by a quarter, not by doubling: the estimate it started from is close, and a
+        // copy twice as large as needed would be, for a moment, as much memory as the whole index.
+        long step = _items.Length < (1 << 20) ? _items.Length : _items.Length / 4;
+        long wanted = Math.Max(_items.Length + step, Length + (long)count);
         if (wanted > Array.MaxLength) wanted = Array.MaxLength;
         if (wanted < Length + (long)count) throw new InvalidOperationException("The index text is too large.");
         Array.Resize(ref _items, (int)wanted);

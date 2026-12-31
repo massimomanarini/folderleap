@@ -129,6 +129,7 @@ public sealed class IndexService : IDisposable
     {
         if (_disposed || _looking == looking) return;
         _looking = looking;
+        _catalog.SetQuiet(!looking);
         if (!looking) return;
         foreach (var worker in _workers) worker.Wake.Set();
     }

@@ -68,6 +68,10 @@ internal sealed class BaseIndex
 
     public long TextBytes => (long)_normStart[^1] + _origStart[^1];
 
+    public int OriginalTextBytes => _origStart[^1];
+
+    public int NormalizedTextBytes => _normStart[^1];
+
     public bool IsFolder(int id) => id < _dParent.Length;
 
     public int PositionOf(int id) => id < _dParent.Length ? _dPos[id] : _fPos[id - _dParent.Length];
@@ -366,16 +370,22 @@ internal sealed class BaseBuilder
     CharBuffer _scratch = new(64);
     int _count, _folders;
 
-    public BaseBuilder(int capacity = 0, int textBytes = 0)
+    /// <param name="capacity">Entries expected. With the exact number nothing is copied when the index is built.</param>
+    /// <param name="textBytes">Bytes of names expected, as stored; a little room is added.</param>
+    /// <param name="normalizedBytes">Bytes of normalized names expected, when known apart.</param>
+    public BaseBuilder(int capacity = 0, long textBytes = 0, long normalizedBytes = -1)
     {
         capacity = Math.Max(capacity, 4);
+        if (normalizedBytes < 0) normalizedBytes = textBytes;
         _parent = new int[capacity];
         _isDir = new bool[capacity];
         _sig = new ulong[capacity];
         _normStart = new int[capacity + 1];
         _origStart = new int[capacity + 1];
-        _norm = new ByteBuffer(textBytes);
-        _orig = new ByteBuffer(textBytes);
+        _norm = new ByteBuffer(Room(normalizedBytes));
+        _orig = new ByteBuffer(Room(textBytes));
+
+        static int Room(long bytes) => (int)Math.Min(bytes + bytes / 16 + 64, Array.MaxLength / 2);
     }
 
     public int Count => _count;

@@ -173,7 +173,7 @@ public sealed class ArchiveIndex
         if (!snapshot.IsInScanOrder()) snapshot = FolderTree.FromSnapshot(snapshot).ToSnapshot(snapshot.RootPath, snapshot.ScannedAtUtc, out _);
         long text = 0;
         for (int i = 0; i < snapshot.Count; i++) text += snapshot.GetName(i).Length;
-        var builder = new BaseBuilder(snapshot.Count + 1, (int)Math.Min(text + text / 16 + 64, Array.MaxLength / 2));
+        var builder = new BaseBuilder(snapshot.Count + 1, text + label.Length);
         builder.Add(label, -1, true);
         for (int i = 0; i < snapshot.Count; i++) builder.Add(snapshot.GetName(i), snapshot.GetParent(i) + 1, snapshot.IsDirectory(i));
         var index = builder.Build();
@@ -205,7 +205,7 @@ public sealed class ArchiveIndex
         get
         {
             long bytes = _base.TextBytes;
-            foreach (var listing in _order) bytes += listing.Norm.Length + listing.Orig.Length;
+            foreach (var listing in _order) bytes += listing.NormStart[^1] + listing.OrigStart[^1];
             return bytes;
         }
     }
@@ -502,7 +502,13 @@ public sealed class ArchiveIndex
     public ArchiveIndex Merged()
     {
         if (_order.Length == 0) return this;
-        var builder = new BaseBuilder(Count + 1, (int)Math.Min(TextBytes / 2 + 64, Array.MaxLength / 2));
+        long original = _base.OriginalTextBytes, normalized = _base.NormalizedTextBytes;
+        foreach (var listing in _order)
+        {
+            original += listing.OrigStart[^1];
+            normalized += listing.NormStart[^1];
+        }
+        var builder = new BaseBuilder(Count + 1, original, normalized);
         Enumerate((id, _, parent) =>
         {
             builder.Add(OriginalBytes(id), NormalizedBytes(id), SignatureOf(id), parent, IsDirectoryFast(id));

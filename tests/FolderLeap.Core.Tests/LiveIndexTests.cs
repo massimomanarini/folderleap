@@ -632,6 +632,32 @@ public static class LiveCatalogTests
     {
         runner.Group("Index in two parts: the whole program against a catalog that starts from nothing");
 
+        runner.Test("recent use moves an entry up, in either part of the index and in any archive", () =>
+        {
+            using var world = new World(3);
+            world.Disk.Add("uno/Rossi/Contratti/primo.pdf", "uno/Rossi/Contratti/secondo.pdf", "due/Bianchi/Contratti/terzo.pdf");
+            var catalog = world.NewCatalog();
+            foreach (var id in World.Ids) catalog.Scan(id);
+            world.Disk.Add("due/Bianchi/Contratti/quarto appena arrivato.pdf");
+            catalog.UpdateFolders("due", [world.Disk.PathOf("due/Bianchi/Contratti")]);
+            var view = catalog.Current;
+            Check.True(catalog.GetStatus("due").PendingChanges > 0, "the new file is in the small part");
+
+            List<string> Names(Dictionary<int, int>? usage) => view.Search("pdf", 10, usage).Select(h => view.GetName(h.Id)).ToList();
+            var plain = Names(null);
+            Check.Equal(6, plain.Count, "the two files that are always there and the four of this test");
+            foreach (string wanted in new[] { "secondo.pdf", "terzo.pdf", "quarto appena arrivato.pdf" })
+            {
+                int id = view.Search(wanted[..^4], 5).First(h => view.GetName(h.Id) == wanted).Id;
+                var boosted = Names(new Dictionary<int, int> { [id] = 10 });
+                Check.Equal(wanted, boosted[0], "ten recent uses bring it to the top");
+                Check.Sequence(plain.Where(n => n != wanted), boosted.Skip(1), "and the others keep their order");
+                Check.Equal(wanted, view.Search("pdf", 1, new Dictionary<int, int> { [id] = 10 }).Select(h => view.GetName(h.Id)).Single(),
+                    "also when only one result is asked for: a folder is not left out because its files could not score enough without their uses");
+            }
+            Check.Sequence(plain, Names(new Dictionary<int, int> { [int.MaxValue - 5] = 3, [-1] = 3 }), "uses of entries that do not exist are ignored");
+        });
+
         foreach (int seed in new[] { 1, 2, 3, 4, 5, 6 })
         {
             runner.Test($"two archives, random changes, scans, merges, restarts and exclusions (seed {seed})", () =>

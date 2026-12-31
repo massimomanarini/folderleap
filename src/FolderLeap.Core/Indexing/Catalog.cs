@@ -386,6 +386,8 @@ public sealed class Catalog
     readonly Lock _gate = new();
     readonly Lock _stateGate = new();
     CatalogView _view = CatalogView.Empty;
+    bool _quiet = true;         // nobody is looking until someone says so
+    int _releasePending;
 
     /// <param name="roots">Roots in configuration order: with equal scores, earlier roots come first in results.</param>
     /// <param name="dataDirectory">Folder for the index files. Created when missing.</param>
@@ -1244,9 +1246,20 @@ public sealed class Catalog
     }
 
     /// <summary>
+    /// Tells the catalog whether this is a moment when a short pause disturbs nobody: the search window is
+    /// closed. Memory that was used only for a while is given back to the system at such a moment.
+    /// </summary>
+    public void SetQuiet(bool quiet)
+    {
+        Volatile.Write(ref _quiet, quiet);
+        if (quiet && Interlocked.Exchange(ref _releasePending, 0) == 1) ThreadPool.QueueUserWorkItem(_ => GiveBackMemory());
+    }
+
+    /// <summary>
     /// After a large part was built (program start, a scan that found much changed, a merge). Building or
-    /// loading an index uses for a moment several times the memory the index then keeps: the runtime
-    /// would give it back in its own time, a program that sits in the background all day asks at once.
+    /// loading an index uses for a moment more memory than the index then keeps: the runtime would give
+    /// it back in its own time, a program that sits in the background all day gives it back at once,
+    /// unless someone is searching right now: then when the window closes.
     /// And the list of known words, which the first search with a typo needs, is made ready now, in the
     /// background, instead of making that search wait.
     /// </summary>
@@ -1260,13 +1273,20 @@ public sealed class Catalog
             try
             {
                 foreach (var index in indexes) index?.PrepareCorrection();
-                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false, compacting: false);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 _log($"background preparation error, {e.GetType().Name}");
             }
+            if (Volatile.Read(ref _quiet)) GiveBackMemory();
+            else Volatile.Write(ref _releasePending, 1);
         });
+    }
+
+    static void GiveBackMemory()
+    {
+        // Stops the program for a moment (tens of milliseconds for a large index): only when nobody is looking.
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
     }
 
     /// <summary>
