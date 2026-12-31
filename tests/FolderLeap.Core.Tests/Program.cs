@@ -19,4 +19,5 @@ CatalogTests.Register(runner);
 IndexingTests.Register(runner);
 UpdateTests.Register(runner);
 LiveIndexTests.Register(runner);
+LiveCatalogTests.Register(runner);
 return runner.Finish();

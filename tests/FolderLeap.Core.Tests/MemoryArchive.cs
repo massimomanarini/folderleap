@@ -90,6 +90,22 @@ public sealed class MemoryArchive : IDirectoryLister
         }
     }
 
+    /// <summary>Moves or renames a file or a folder with what it contains. Returns false when it cannot be done.</summary>
+    public bool Move(string from, string to)
+    {
+        lock (_gate)
+        {
+            var fromParts = from.TrimEnd('/').Split('/');
+            var toParts = to.TrimEnd('/').Split('/');
+            var source = fromParts.Length == 1 ? _root : Find(string.Join('/', fromParts[..^1]));
+            var target = toParts.Length == 1 ? _root : Find(string.Join('/', toParts[..^1]));
+            if (source is null || target is null || !target.Dir || target.Children.ContainsKey(toParts[^1])) return false;
+            if (!source.Children.Remove(fromParts[^1], out var node)) return false;
+            target.Children[toParts[^1]] = node;
+            return true;
+        }
+    }
+
     public void Clear() { lock (_gate) _root.Children.Clear(); }
 
     /// <summary>Every path in the archive, folders with a trailing slash, sorted.</summary>

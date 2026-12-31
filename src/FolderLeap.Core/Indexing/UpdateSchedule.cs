@@ -22,6 +22,13 @@ public sealed class IndexServiceOptions
     public TimeSpan WatcherDebounce { get; set; } = TimeSpan.FromSeconds(2);
 
     /// <summary>
+    /// While nobody is looking (<see cref="IndexService.SetAttention"/>), the folders reported as changed
+    /// are only collected, and read this long after the first of them: one reading every few minutes
+    /// instead of one every few seconds.
+    /// </summary>
+    public TimeSpan RestingDelay { get; set; } = TimeSpan.FromMinutes(3);
+
+    /// <summary>
     /// A complete scan asked for by notifications never begins sooner than this after the previous one
     /// ended, and never sooner than the factor of the mode times the duration of that scan.
     /// </summary>

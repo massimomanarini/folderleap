@@ -160,6 +160,7 @@ public static class UpdateTests
             var catalog = world.NewCatalog();
             using var service = new IndexService(catalog, [world.Root], NameFilter.None, world.Options);
             service.Start();
+            service.SetAttention(true);     // as with the search window open
             WaitIdle(catalog);
             int scans = world.Scans;
 
@@ -188,6 +189,7 @@ public static class UpdateTests
             var catalog = world.NewCatalog();
             using var service = new IndexService(catalog, [world.Root], NameFilter.None, world.Options);
             service.Start();
+            service.SetAttention(true);     // as with the search window open
             WaitIdle(catalog);        // the first indexing happens in every mode
             Check.Equal(1, Found(catalog, "piano"));
             world.Archive.ClearCalls();
@@ -215,6 +217,112 @@ public static class UpdateTests
             Check.True(world.Scans <= scans + 1, "at most the periodic scan that was already due");
         });
 
+        runner.Test("nobody looking: changes are only collected, and read at once when the window opens", () =>
+        {
+            using var world = new World();
+            world.Options.RestingDelay = TimeSpan.FromHours(1);
+            var catalog = world.NewCatalog();
+            using var service = new IndexService(catalog, [world.Root], NameFilter.None, world.Options);
+            service.Start();
+            WaitIdle(catalog);
+            world.Archive.ClearCalls();
+
+            world.Archive.Add("Verdi/intanto.pdf", "Bianchi/Contratti/altro.pdf");
+            service.ReportChange("a", world.Archive.PathOf("Verdi/intanto.pdf"));
+            service.ReportChange("a", world.Archive.PathOf("Bianchi/Contratti/altro.pdf"));
+            Thread.Sleep(400);
+            Check.Equal(0, world.Archive.Calls, "nothing is read while the window is closed");
+            Check.Equal(0, Found(catalog, "intanto"));
+            var status = service.GetStatuses()[0];
+            Check.True(status.Resting && status.FoldersWaiting == 2, $"resting, with {status.FoldersWaiting} folders waiting");
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            service.SetAttention(true);
+            Check.True(watch.ElapsedMilliseconds < 50, "opening the window does not wait for the reading");
+            WaitUntil(() => Found(catalog, "intanto") == 1 && Found(catalog, "altro") == 1, "read when the window opens");
+            Check.Equal(2, world.Archive.Calls, "the two folders, nothing else");
+            Check.True(!service.GetStatuses()[0].Resting, "no longer resting");
+
+            // Closed again: back to collecting.
+            service.SetAttention(false);
+            world.Archive.Add("Verdi/dopo.pdf");
+            service.ReportChange("a", world.Archive.PathOf("Verdi/dopo.pdf"));
+            Thread.Sleep(300);
+            Check.Equal(0, Found(catalog, "dopo"));
+        });
+
+        runner.Test("nobody looking: what was collected is read after a while, all together", () =>
+        {
+            using var world = new World();
+            world.Options.RestingDelay = TimeSpan.FromMilliseconds(600);
+            var catalog = world.NewCatalog();
+            using var service = new IndexService(catalog, [world.Root], NameFilter.None, world.Options);
+            service.Start();
+            WaitIdle(catalog);
+            world.Archive.ClearCalls();
+            for (int i = 0; i < 20; i++)
+            {
+                world.Archive.Add($"Verdi/arrivo {i}.pdf");
+                service.ReportChange("a", world.Archive.PathOf($"Verdi/arrivo {i}.pdf"));
+                Thread.Sleep(10);
+            }
+            Check.Equal(0, world.Archive.Calls, "not yet");
+            WaitUntil(() => Found(catalog, "arrivo") == 20, "read after the resting delay");
+            Check.Equal(1, world.Archive.Calls, "twenty changes in one folder: one reading");
+            Check.Equal(1, service.GetStatuses()[0].FolderUpdates, "one update");
+        });
+
+        runner.Test("a renamed folder is read again under its old name too, when something is there again", () =>
+        {
+            using var world = new World();
+            var catalog = world.NewCatalog();
+            using var service = new IndexService(catalog, [world.Root], NameFilter.None, world.Options);
+            service.Start();
+            service.SetAttention(true);
+            WaitIdle(catalog);
+            Check.Equal(1, Found(catalog, "contratto"));
+
+            // "Rossi" is renamed, and a new empty "Rossi" is made before the folders are read: the same name, another folder.
+            world.Archive.Move("Rossi", "Rossi vecchio");
+            world.Archive.Add("Rossi/");
+            service.ReportRename("a", world.Archive.PathOf("Rossi"), world.Archive.PathOf("Rossi vecchio"));
+            service.ReportChange("a", world.Archive.PathOf("Rossi"));
+            WaitUntil(() => ResultBuilder.Search(catalog.Current, "contratto", 5).Items is [{ } row] && row.FullPath.Contains("vecchio", StringComparison.Ordinal),
+                "what was inside is now found in the renamed folder only");
+            Check.Sequence(world.Archive.ExpectedOrder(), MemoryArchive.Paths(catalog.ToSnapshot("a")!), "same list as a complete scan");
+        });
+
+        runner.Test("what changes inside a folder that is left out makes nothing happen", () =>
+        {
+            using var world = new World();
+            world.Archive.Add("Sistema/Temp/a.tmp.pdf", "Sistema/altro/b.pdf", "node_modules/x/y.js");
+            world.Root.ExcludeFolders = ["Sistema\\Temp", "*\\cache"];
+            var names = new NameFilter(["node_modules"]);
+            var catalog = new Catalog([world.Root], world.Temp.Root, names, world.Archive, null, null, new CatalogOptions { Walk = new WalkOptions { Tick = TimeSpan.FromMilliseconds(10) } });
+            using var service = new IndexService(catalog, [world.Root], names, world.Options);
+            service.Start();
+            service.SetAttention(true);
+            WaitIdle(catalog);
+            Check.Equal(0, Found(catalog, "tmp"), "the folder left out was not indexed");
+            Check.Equal(1, Found(catalog, "altro"));
+            world.Archive.ClearCalls();
+
+            world.Archive.Add("Sistema/Temp/nuovo.pdf", "Sistema/Temp/giu/in fondo.pdf", "Rossi/cache/z.pdf", "node_modules/x/altro.js");
+            service.ReportChange("a", world.Archive.PathOf("Sistema/Temp/nuovo.pdf"));
+            service.ReportChange("a", world.Archive.PathOf("Sistema/Temp/giu/in fondo.pdf"));
+            service.ReportChange("a", world.Archive.PathOf("Rossi/cache/z.pdf"));
+            service.ReportChange("a", world.Archive.PathOf("node_modules/x/altro.js"));
+            Thread.Sleep(400);
+            Check.Equal(0, world.Archive.Calls, "no folder is read for them");
+            Check.Equal(0, service.GetStatuses()[0].FoldersWaiting, "and none waits");
+
+            // The folder that contains a folder left out is read as usual, and still leaves it out.
+            world.Archive.Add("Rossi/vero.pdf");
+            service.ReportChange("a", world.Archive.PathOf("Rossi/vero.pdf"));
+            WaitUntil(() => Found(catalog, "vero") == 1, "a change next to it is followed");
+            Check.Equal(0, Found(catalog, "cache"), "the folder left out stays out");
+        });
+
         runner.Test("after a change of settings an archive that is the same is not scanned again", () =>
         {
             using var world = new World();
@@ -222,6 +330,7 @@ public static class UpdateTests
             using (var service = new IndexService(first, [world.Root], NameFilter.None, world.Options))
             {
                 service.Start();
+                service.SetAttention(true);     // as with the search window open
                 WaitIdle(first);
             }
             world.Archive.ClearCalls();
@@ -230,6 +339,7 @@ public static class UpdateTests
             second.LoadSaved();
             using var again = new IndexService(second, [world.Root], NameFilter.None, world.Options, atProgramStart: false);
             again.Start();
+            again.SetAttention(true);     // as with the search window open
             Thread.Sleep(400);
             Check.Equal(0, world.Archive.Calls, "nothing was read");
             Check.Equal(1, Found(second, "piano"));
@@ -251,6 +361,7 @@ public static class UpdateTests
                 catalog.LoadSaved();
                 using var service = new IndexService(catalog, [world.Root], NameFilter.None, world.Options);
                 service.Start();
+                service.SetAttention(true);     // as with the search window open
                 if (mode == UpdateMode.Automatic)
                 {
                     WaitUntil(() => Found(catalog, "intanto") == 1, "scanned at start");
@@ -330,6 +441,7 @@ public static class UpdateTests
             var catalog = world.NewCatalog();
             using var service = new IndexService(catalog, [world.Root], NameFilter.None, world.Options);
             service.Start();
+            service.SetAttention(true);     // as with the search window open
             WaitIdle(catalog);
             List<string> log;
             lock (world.Log) log = [.. world.Log];

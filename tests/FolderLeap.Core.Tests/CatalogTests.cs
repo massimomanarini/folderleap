@@ -328,6 +328,7 @@ public static class CatalogTests
             using (var service = new IndexService(catalog, [world.Clienti, world.Progetti], NameFilter.None, options))
             {
                 service.Start();
+                service.SetAttention(true);     // as with the search window open
                 WaitUntil(() => catalog.GetStatuses().All(s => s.State == RootState.UpToDate), "first scan of both roots");
                 Check.Sequence(["Clienti/Rossi/Contratti", "Progetti/Rossi/Contratti"], Search(catalog, "rossi contratti"));
 
@@ -349,6 +350,7 @@ public static class CatalogTests
             var options = new IndexServiceOptions { MinScanInterval = TimeSpan.FromMilliseconds(100), IntervalFactor = 1, UseWatchers = false };
             using var service = new IndexService(catalog, [world.Clienti, world.Progetti], NameFilter.None, options);
             service.Start();
+            service.SetAttention(true);     // as with the search window open
             WaitUntil(() => catalog.GetStatuses().All(s => s.State == RootState.UpToDate), "first scan");
             world.Temp.Make("clienti/Periodico/");
             WaitUntil(() => Search(catalog, "periodico").Count == 1, "periodic scan");
@@ -362,6 +364,7 @@ public static class CatalogTests
             var options = new IndexServiceOptions { MinScanInterval = TimeSpan.FromMilliseconds(100), IntervalFactor = 1, UseWatchers = false };
             using var service = new IndexService(catalog, [world.Clienti, world.Progetti], NameFilter.None, options);
             service.Start();
+            service.SetAttention(true);     // as with the search window open
             WaitUntil(() => Status(catalog, "clienti").State == RootState.UpToDate
                             && Status(catalog, "progetti").State == RootState.Unavailable, "one root indexed, the other reported offline");
             Directory.Move(world.Temp.PathOf("unplugged"), world.Progetti.Path);
@@ -396,6 +399,7 @@ public static class CatalogTests
             var options = new IndexServiceOptions { MinScanInterval = TimeSpan.FromHours(1), WatcherDebounce = TimeSpan.FromMilliseconds(10), UseWatchers = false };
             using var service = new IndexService(catalog, [world.Clienti], NameFilter.None, options);
             service.Start();
+            service.SetAttention(true);     // as with the search window open
             WaitUntil(() => Status(catalog, "clienti").State == RootState.UpToDate && !Status(catalog, "clienti").IsScanning, "first scan");
             int scans = ScanCount(world), calls = world.Lister.Calls;
 
@@ -422,6 +426,7 @@ public static class CatalogTests
             var options = new IndexServiceOptions { MinScanInterval = TimeSpan.FromHours(1), IntervalFactor = 20, WatcherDebounce = TimeSpan.FromMilliseconds(10), UseWatchers = false };
             using var service = new IndexService(catalog, [world.Clienti], NameFilter.None, options);
             service.Start();
+            service.SetAttention(true);     // as with the search window open
             WaitUntil(() => Status(catalog, "clienti").State == RootState.UpToDate && !Status(catalog, "clienti").IsScanning, "first scan");
 
             world.Temp.Make("clienti/Bianchi/Primo.pdf");
@@ -449,6 +454,7 @@ public static class CatalogTests
             var options = new IndexServiceOptions { MinScanInterval = TimeSpan.FromHours(1), IntervalFactor = 1, WatcherDebounce = TimeSpan.FromMilliseconds(10), UseWatchers = false };
             using var service = new IndexService(catalog, [world.Clienti], NameFilter.None, options);
             service.Start();
+            service.SetAttention(true);     // as with the search window open
             WaitUntil(() => Status(catalog, "clienti").State == RootState.UpToDate && !Status(catalog, "clienti").IsScanning, "first scan");
             Check.True(File.Exists(Path.Combine(data, "index-clienti.bin")), "the index file is written inside the archive");
             Check.Equal(1, Search(catalog, "folderleap altro").Count, "the data folder itself is still indexed like any other");
@@ -503,6 +509,7 @@ public static class CatalogTests
             };
             using var service = new IndexService(catalog, [world.Clienti, world.Progetti], new NameFilter(AppConfig.DefaultExcludeNames), options);
             service.Start();
+            service.SetAttention(true);     // as with the search window open
             WaitUntil(() => catalog.GetStatuses().All(s => s.State == RootState.UpToDate), "first scan");
             Thread.Sleep(300);      // let the watchers settle
             world.Temp.Make("clienti/Rossi/Fatture/2025/Segnalato.pdf");

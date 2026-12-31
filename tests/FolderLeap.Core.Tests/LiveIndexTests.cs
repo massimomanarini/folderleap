@@ -428,3 +428,245 @@ public static class LiveIndexTests
         });
     }
 }
+
+/// <summary>
+/// The same promise through the whole program: archives on a (made-up) disk, folders read again one by
+/// one, complete scans, merges, restarts and exclusions, compared each time with a catalog that starts
+/// from nothing.
+/// </summary>
+public static class LiveCatalogTests
+{
+    static readonly string[] Words = ["Rossi", "rossi", "Bianchi", "Contratti", "Fatture", "nota", "a", "ab", "caff\u00E8", "2024", "piano", "cache", "x\uD800y", "bozza"];
+    static readonly string[] Queries = ["rossi", "ros", "contratti", "fatt", "nota", "a", "ab", "caffe", "2024", "20", "piano", "cache", "pdf", "tmp", "uno", "due", "bozza", "rosi", "pianno", "contrati"];
+
+    sealed class World : IDisposable
+    {
+        public readonly TempFolder Temp = new();
+        // One file in each archive is never touched: an archive that looks empty is never believed (rule 3).
+        public readonly MemoryArchive Disk = new("uno/sempre.pdf", "due/sempre.pdf");
+        public readonly Random Random;
+        public readonly NameFilter Names = new(["*.tmp", "Thumbs.db"]);
+        public List<string>[] ExcludeFolders = [[], []];
+        public CatalogOptions Options = new() { SaveDelay = TimeSpan.FromHours(1), Walk = new WalkOptions { Tick = TimeSpan.FromMilliseconds(5) } };
+        readonly HashSet<string> _dirty = new(StringComparer.Ordinal);
+        int _fresh;
+
+        public World(int seed)
+        {
+            Random = new Random(seed);
+        }
+
+        public static readonly string[] Ids = ["uno", "due"];
+
+        public RootConfig[] Roots() =>
+        [
+            new() { Id = "uno", Label = "Uno", Path = Disk.PathOf("uno"), ExcludeFolders = [.. ExcludeFolders[0]] },
+            new() { Id = "due", Label = "Due rossi", Path = Disk.PathOf("due"), ExcludeFolders = [.. ExcludeFolders[1]] },
+        ];
+
+        public Catalog NewCatalog(string? data = null) => new(Roots(), data ?? Temp.PathOf("data"), Names, Disk, null, null, Options);
+
+        /// <summary>A catalog that knows nothing and reads everything now.</summary>
+        public Catalog FromScratch()
+        {
+            var catalog = NewCatalog(Temp.PathOf("fresh" + _fresh++));
+            foreach (var id in Ids) Check.Equal(ScanOutcome.Updated, catalog.Scan(id), "the reference scan");
+            return catalog;
+        }
+
+        string Name(bool dir)
+        {
+            string name = Words[Random.Next(Words.Length)];
+            if (Random.Next(3) == 0) name += " " + Words[Random.Next(Words.Length)];
+            if (Random.Next(3) == 0) name += " " + Random.Next(20);
+            return dir ? name : name + (Random.Next(6) == 0 ? ".tmp" : ".pdf");
+        }
+
+        void Touch(string folder) => _dirty.Add(folder.TrimEnd('/'));
+
+        void TouchAllUnder(string folder)
+        {
+            Touch(folder);
+            foreach (var path in Disk.AllPaths())
+                if (path.EndsWith('/') && path.StartsWith(folder.TrimEnd('/') + "/", StringComparison.Ordinal)) Touch(path);
+        }
+
+        static string Parent(string path) => path.TrimEnd('/') is var p && p.LastIndexOf('/') is var i && i >= 0 ? p[..i] : "";
+
+        public void Fill(int entries)
+        {
+            for (int i = 0; i < entries; i++) Add();
+            _dirty.Clear();
+        }
+
+        void Add()
+        {
+            var folders = Disk.AllFolders().Where(f => f.Length > 0).ToList();
+            string folder = folders[Random.Next(folders.Count)];
+            bool dir = Random.Next(3) == 0;
+            string path = folder + "/" + Name(dir);
+            if (Disk.AllPaths().Any(p => p.TrimEnd('/') == path)) return;
+            if (!dir)
+            {
+                Disk.Add(path);
+            }
+            else
+            {
+                Disk.Add(path + "/");
+                for (int i = Random.Next(4); i > 0; i--) Disk.Add(path + "/" + Name(false));
+                if (Random.Next(3) == 0) Disk.Add(path + "/" + Name(true) + "/" + Name(false));
+            }
+            Touch(folder);
+            if (dir) TouchAllUnder(path);
+        }
+
+        public void Change()
+        {
+            var all = Disk.AllPaths().Where(p => p.TrimEnd('/').Contains('/') && !p.EndsWith("/sempre.pdf", StringComparison.Ordinal)).ToList();
+            int kind = all.Count == 0 ? 0 : Random.Next(8);
+            if (kind <= 3)
+            {
+                Add();
+                return;
+            }
+            string path = all[Random.Next(all.Count)];
+            bool dir = path.EndsWith('/');
+            path = path.TrimEnd('/');
+            if (kind <= 5)
+            {
+                if (dir) TouchAllUnder(path);
+                Touch(Parent(path));
+                Disk.Remove(path);
+                return;
+            }
+            // Renamed in place, or moved to another folder (also of the other archive).
+            var folders = Disk.AllFolders().Where(f => f.Length > 0 && f != path && !f.StartsWith(path + "/", StringComparison.Ordinal)).ToList();
+            string target = kind == 6 ? Parent(path) : folders[Random.Next(folders.Count)];
+            string to = target + "/" + (kind == 6 ? Name(dir) : path[(path.LastIndexOf('/') + 1)..]);
+            if (!Disk.Move(path, to)) return;
+            Touch(Parent(path));
+            Touch(path);
+            Touch(target);
+        }
+
+        /// <summary>Reads again the folders that changed, archive by archive, as the service does. Returns false when an update was held back.</summary>
+        public bool Update(Catalog catalog)
+        {
+            bool applied = true;
+            var dirty = _dirty.OrderBy(_ => Random.Next()).Select(Disk.PathOf).ToList();
+            _dirty.Clear();
+            foreach (var id in Ids)
+            {
+                var outcome = catalog.UpdateFolders(id, dirty);
+                Check.True(outcome is UpdateOutcome.Updated or UpdateOutcome.Unchanged or UpdateOutcome.HeldBack, $"update of {id}: {outcome}");
+                applied &= outcome != UpdateOutcome.HeldBack;
+            }
+            return applied;
+        }
+
+        public void Dispose() => Temp.Dispose();
+    }
+
+    static List<string> Results(Catalog catalog, string query, int max)
+    {
+        var view = catalog.Current;
+        var result = view.SearchWithCorrection(query, max);
+        var rows = result.Hits.Select(h => $"{view.DisplayPathOf(h.Id, "/", true)}{(view.IsDirectory(h.Id) ? "/" : "")}={h.Score}@{view.FullPathOf(h.Id)}").ToList();
+        rows.Add("corrected: " + result.CorrectedQuery);
+        return rows;
+    }
+
+    static void Same(Catalog live, World world, string when)
+    {
+        var fresh = world.FromScratch();
+        foreach (var id in World.Ids)
+        {
+            var expected = fresh.ToSnapshot(id)!;
+            var actual = live.ToSnapshot(id)!;
+            if (!actual.ContentEquals(expected))
+                throw new CheckException($"{when}: archive {id} differs\nexpected {string.Join(" | ", MemoryArchive.Paths(expected))}\ngot      {string.Join(" | ", MemoryArchive.Paths(actual))}");
+            Check.Equal(fresh.GetStatus(id).EntryCount, live.GetStatus(id).EntryCount, $"{when}: entries of {id}");
+        }
+        for (int n = 0; n < 5; n++)
+        {
+            string query = string.Join(' ', Enumerable.Range(0, 1 + world.Random.Next(2)).Select(_ => Queries[world.Random.Next(Queries.Length)]));
+            int max = world.Random.Next(1, 40);
+            Check.Sequence(Results(fresh, query, max), Results(live, query, max), $"{when}: [{query}], max {max}");
+        }
+    }
+
+    public static void Register(TestRunner runner)
+    {
+        runner.Group("Index in two parts: the whole program against a catalog that starts from nothing");
+
+        foreach (int seed in new[] { 1, 2, 3, 4, 5, 6 })
+        {
+            runner.Test($"two archives, random changes, scans, merges, restarts and exclusions (seed {seed})", () =>
+            {
+                using var world = new World(seed * 104729);
+                // Some seeds merge all the time, some almost never.
+                world.Options.MergeMinimum = world.Options.MergeMaximum = seed % 3 == 0 ? 100_000 : seed % 3 == 1 ? 25 : 0;
+                world.Fill(40 + seed * 20);
+                var catalog = world.NewCatalog();
+                foreach (var id in World.Ids) catalog.Scan(id);
+                int merges = 0, restarts = 0, held = 0, scans = 0, exclusions = 0;
+                for (int step = 0; step < 60; step++)
+                {
+                    string when = $"seed {seed}, step {step}";
+                    for (int c = world.Random.Next(1, 7); c > 0; c--) world.Change();
+                    if (!world.Update(catalog))
+                    {
+                        // Too much was removed for single folders: complete scans decide, two when the drop is large.
+                        held++;
+                        foreach (var id in World.Ids)
+                            for (int i = 0; i < 3 && catalog.Scan(id) is not (ScanOutcome.Updated or ScanOutcome.Unchanged); i++) { }
+                    }
+                    Same(catalog, world, when);
+
+                    switch (world.Random.Next(10))
+                    {
+                        case 0:
+                            foreach (var id in World.Ids) catalog.MergeNow(id);
+                            Check.Equal(0, catalog.GetStatuses().Sum(s => s.PendingChanges), "nothing left in the small parts");
+                            Same(catalog, world, when + ", merged");
+                            merges++;
+                            break;
+                        case 1 or 2:
+                            // The program is closed and started again: what was not merged must not be lost.
+                            catalog.Flush();
+                            catalog = world.NewCatalog();
+                            catalog.LoadSaved();
+                            Check.True(catalog.GetStatuses().All(s => s.HasCompleteIndex), when + ": loaded");
+                            Same(catalog, world, when + ", restarted");
+                            restarts++;
+                            break;
+                        case 3:
+                            foreach (var id in World.Ids)
+                                Check.Equal(ScanOutcome.Unchanged, catalog.Scan(id), when + ": a complete scan finds nothing to change");
+                            scans++;
+                            break;
+                        case 4:
+                            // The user changes what is left out, and the program starts again with the new rules.
+                            catalog.Flush();
+                            int entries = catalog.GetStatuses().Sum(s => s.EntryCount);
+                            string[][] choices = [[], ["cache"], ["Fatture", "*\\bozza"], ["*\\*\\nota", "piano"], ["Rossi"]];
+                            world.ExcludeFolders = [[.. choices[world.Random.Next(choices.Length)]], [.. choices[world.Random.Next(choices.Length)]]];
+                            catalog = world.NewCatalog();
+                            catalog.LoadSaved();
+                            foreach (var id in World.Ids)
+                            {
+                                // What the new rules leave out is gone at once, so this scan is never held back for it;
+                                // what they no longer leave out comes back with it.
+                                var outcome = catalog.Scan(id);
+                                Check.True(outcome is ScanOutcome.Updated or ScanOutcome.Unchanged, $"{when}: scan after new exclusions {outcome}, {entries} entries before");
+                            }
+                            Same(catalog, world, when + ", new exclusions");
+                            exclusions++;
+                            break;
+                    }
+                }
+                Check.True(restarts > 3 && scans > 1 && exclusions > 1, $"the test did what it says: {merges} merges, {restarts} restarts, {scans} scans, {exclusions} exclusions, {held} held back");
+            });
+        }
+    }
+}

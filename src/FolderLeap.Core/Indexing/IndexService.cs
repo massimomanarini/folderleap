@@ -5,6 +5,11 @@ namespace FolderLeap.Core;
 /// sleeps and decides what to do next (<see cref="UpdateSchedule"/>): start a complete scan on a thread
 /// of its own, or read again a few folders — the ones the file system reported as changed and the ones
 /// of the first results of the last search. Notifications are never the only source of updates.
+///
+/// The program rests when nobody is looking: while the search window is closed the folders reported as
+/// changed are only collected, and read every few minutes (<see cref="IndexServiceOptions.RestingDelay"/>);
+/// they are read at once when the window opens, and as they come while it is open
+/// (<see cref="SetAttention"/>).
 /// </summary>
 public sealed class IndexService : IDisposable
 {
@@ -14,6 +19,7 @@ public sealed class IndexService : IDisposable
     {
         public required string RootId;
         public required string RootPath;
+        public required NameFilter Filter;
         public UpdateMode Mode;
         public TimeOnly DailyTime;
         public Thread? Thread;
@@ -50,6 +56,7 @@ public sealed class IndexService : IDisposable
     readonly List<Worker> _workers = [];
     DateTime _startUtc;
     bool _started, _disposed;
+    volatile bool _looking;
 
     /// <param name="atProgramStart">
     /// False when the service replaces another one in a running program (after a change of settings):
@@ -72,6 +79,7 @@ public sealed class IndexService : IDisposable
             {
                 RootId = root.Id,
                 RootPath = root.Path,
+                Filter = root.ExcludeFolders is { Count: > 0 } ? filter.WithFolders(root.ExcludeFolders) : filter,
                 Mode = root.Mode,
                 DailyTime = root.DailyTime,
                 AtProgramStart = atProgramStart,
@@ -111,6 +119,22 @@ public sealed class IndexService : IDisposable
             worker.Wake.Set();
         }
     }
+
+    /// <summary>
+    /// Says whether someone is looking at results right now: true when the search window opens, false
+    /// when it closes. With true, what was collected is read at once, in the background: the call itself
+    /// returns immediately and never waits for a disk.
+    /// </summary>
+    public void SetAttention(bool looking)
+    {
+        if (_disposed || _looking == looking) return;
+        _looking = looking;
+        if (!looking) return;
+        foreach (var worker in _workers) worker.Wake.Set();
+    }
+
+    /// <summary>True while changed folders are read as they come, false while they are only collected.</summary>
+    public bool HasAttention => _looking;
 
     /// <summary>Changes how a root is kept up to date, without restarting anything.</summary>
     public void SetSchedule(string rootId, UpdateMode mode, TimeOnly dailyTime)
@@ -173,6 +197,7 @@ public sealed class IndexService : IDisposable
                     Notifications = worker.WatcherState,
                     NotificationsReceived = worker.Notifications,
                     FoldersWaiting = worker.Dirty.Count,
+                    Resting = !_looking,
                 };
             }
         }
@@ -193,6 +218,15 @@ public sealed class IndexService : IDisposable
     {
         var token = _cancel.Token;
         WaitHandle[] handles = [_stop, worker.Wake];
+        try
+        {
+            // The saved index was made with other exclusions: what is no longer excluded comes back with a scan.
+            if (_catalog.TakeScanRequest(worker.RootId))
+                lock (worker.Gate) worker.RefreshRequested = true;
+        }
+        catch (ArgumentException)
+        {
+        }
         while (!token.IsCancellationRequested)
         {
             try
@@ -227,7 +261,7 @@ public sealed class IndexService : IDisposable
                     if (!startScan && status.HasCompleteIndex && worker.Mode != UpdateMode.Manual)
                     {
                         long ready = long.MaxValue;
-                        if (worker.Dirty.Count > 0) ready = worker.DirtySince + (long)_options.WatcherDebounce.TotalMilliseconds;
+                        if (worker.Dirty.Count > 0) ready = worker.DirtySince + DirtyDelay;
                         if (worker.Freshen is not null) ready = Math.Min(ready, worker.FreshenAt);
                         if (ready != long.MaxValue)
                         {
@@ -274,6 +308,9 @@ public sealed class IndexService : IDisposable
 
     static TimeSpan Shortest(TimeSpan a, TimeSpan b) => a < b ? a : b;
 
+    /// <summary>How long changed folders wait before they are read: a moment while someone is looking, minutes otherwise.</summary>
+    long DirtyDelay => (long)(_looking ? _options.WatcherDebounce : _options.RestingDelay).TotalMilliseconds;
+
     /// <summary>The folders to read now. Gate held.</summary>
     List<string> TakeBatch(Worker worker, long ticks, out int subfolders)
     {
@@ -292,14 +329,14 @@ public sealed class IndexService : IDisposable
             }
             if (batch.Count > 0) subfolders = _options.FreshenSubfolders;
         }
-        if (worker.Dirty.Count > 0 && ticks >= worker.DirtySince + (long)_options.WatcherDebounce.TotalMilliseconds)
+        if (worker.Dirty.Count > 0 && ticks >= worker.DirtySince + DirtyDelay)
         {
             foreach (var path in worker.Dirty.Take(BatchSize).ToList())
             {
                 worker.Dirty.Remove(path);
                 batch.Add(path);
             }
-            worker.DirtySince = ticks;      // what is left waits for the next round
+            // What is left has waited already: it goes with the next round, as soon as the time budget allows.
         }
         return batch;
     }
@@ -420,7 +457,7 @@ public sealed class IndexService : IDisposable
             };
             watcher.Created += (_, e) => OnChange(worker, e.FullPath);
             watcher.Deleted += (_, e) => OnChange(worker, e.FullPath);
-            watcher.Renamed += (_, e) => { OnChange(worker, e.OldFullPath); OnChange(worker, e.FullPath); };
+            watcher.Renamed += (_, e) => OnRenamed(worker, e.OldFullPath, e.FullPath);
             watcher.Error += (_, _) => OnWatcherError(worker, watcher);
             watcher.EnableRaisingEvents = true;
             worker.Watcher = watcher;
@@ -453,7 +490,22 @@ public sealed class IndexService : IDisposable
             if (worker.RootId == rootId) OnChange(worker, fullPath);
     }
 
-    void OnChange(Worker worker, string? fullPath)
+    /// <summary>As <see cref="ReportChange"/>, for something that was renamed or moved inside the root.</summary>
+    public void ReportRename(string rootId, string oldFullPath, string newFullPath)
+    {
+        foreach (var worker in _workers)
+            if (worker.RootId == rootId) OnRenamed(worker, oldFullPath, newFullPath);
+    }
+
+    void OnRenamed(Worker worker, string oldFullPath, string newFullPath)
+    {
+        // The old path itself too: if a folder with that name is there again when the folders are read,
+        // it is another folder, and what the index knows inside the old one must not stay.
+        OnChange(worker, oldFullPath, itselfToo: true);
+        OnChange(worker, newFullPath);
+    }
+
+    void OnChange(Worker worker, string? fullPath, bool itselfToo = false)
     {
         if (_disposed) return;
         bool wake;
@@ -472,16 +524,27 @@ public sealed class IndexService : IDisposable
         if (PathScope.Contains(_dataDirectory, fullPath)) return;
         string folder = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(fullPath)) ?? worker.RootPath;
         if (!PathScope.Contains(worker.RootPath, folder)) folder = worker.RootPath;
+        // Nothing to do for what happens inside a folder that is left out, at any depth: on a whole disk
+        // that is most of what changes all day.
+        if (IsLeftOut(worker, fullPath)) return;
         lock (worker.Gate)
         {
             worker.Notifications++;
             if (worker.Mode == UpdateMode.Manual) return;
             wake = worker.Dirty.Count == 0;
             bool wanted = worker.ScanWanted;
-            AddDirty(worker, [folder]);
+            AddDirty(worker, itselfToo ? [folder, Path.TrimEndingDirectorySeparator(fullPath)] : [folder]);
             wake |= worker.ScanWanted != wanted;
         }
         if (wake) worker.Wake.Set();
+    }
+
+    bool IsLeftOut(Worker worker, string fullPath)
+    {
+        if (!PathScope.Contains(worker.RootPath, fullPath)) return false;
+        string relative = fullPath[Math.Min(fullPath.Length, Path.TrimEndingDirectorySeparator(worker.RootPath).Length)..];
+        var names = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+        return names.Length > 0 && worker.Filter.IsExcludedPath(names);
     }
 
     void OnWatcherError(Worker worker, FileSystemWatcher watcher)
