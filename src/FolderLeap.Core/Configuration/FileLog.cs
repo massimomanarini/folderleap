@@ -4,7 +4,7 @@ namespace FolderLeap.Core;
 
 /// <summary>
 /// Small rotating text log. By rule it never receives file or folder names: callers log
-/// root ids, counts, durations and error types only.
+/// archive numbers, counts, durations and error types only.
 /// </summary>
 public sealed class FileLog(string path, long maxBytes = 1_000_000)
 {

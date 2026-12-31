@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace FolderLeap.Core;
 
@@ -13,7 +14,7 @@ namespace FolderLeap.Core;
 public static class DiagnosticsReport
 {
     /// <param name="startedUtc">When the program started.</param>
-    /// <param name="logTail">The last lines of the log, which by rule has no names in it.</param>
+    /// <param name="logTail">The last lines of the log. By rule it has no names in it; the ids written by version 0.1.0 are taken out here.</param>
     /// <param name="includeLabels">True only for showing on the user's own screen.</param>
     public static string Build(IReadOnlyList<RootStatus> statuses, DateTime utcNow, DateTime startedUtc,
         IReadOnlyList<string>? logTail = null, bool includeLabels = false, TimeZoneInfo? zone = null, int maxBlockedReaders = 3)
@@ -63,10 +64,17 @@ public static class DiagnosticsReport
         {
             text.AppendLine();
             text.AppendLine(c, $"Log, last {logTail.Count} lines:");
-            foreach (var line in logTail) text.AppendLine(line);
+            foreach (var line in logTail) text.AppendLine(WithoutOldIds(line));
         }
         return text.ToString();
     }
+
+    /// <summary>
+    /// Version 0.1.0 wrote "root clients: ..." in the log, with an id made from the name of the archive.
+    /// After an update those lines are still in the file: they are shown without it.
+    /// </summary>
+    static string WithoutOldIds(string line) =>
+        Regex.Replace(line, @"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d )root [a-z0-9_-]{1,40}: ", "$1archive (0.1.0 log): ", RegexOptions.CultureInvariant);
 
     static string State(RootStatus s) => s.State switch
     {

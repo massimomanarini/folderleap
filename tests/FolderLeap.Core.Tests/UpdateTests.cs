@@ -350,6 +350,22 @@ public static class UpdateTests
             Check.True(DiagnosticsReport.Build([], DateTime.UtcNow, DateTime.UtcNow).Contains("Archives: 0"), "no archives");
         });
 
+        runner.Test("diagnostics: archive ids written in the log by version 0.1.0 are taken out", () =>
+        {
+            string[] old =
+            [
+                "2026-12-31 09:40:12 root studio-rossi: loaded saved index, 12 entries",
+                "2026-12-31 09:41:12 root studio-rossi: scan failed, IOException",
+                "2026-12-31 09:42:12 root bianchi_2: no change notifications, ArgumentException",
+                "2026-12-31 09:43:12 archive 1: scan Updated, 12 entries",
+            ];
+            string text = DiagnosticsReport.Build([], DateTime.UtcNow, DateTime.UtcNow, old);
+            foreach (string word in new[] { "rossi", "bianchi" })
+                Check.True(!text.Contains(word, StringComparison.OrdinalIgnoreCase), $"the text to send contains '{word}'");
+            foreach (string expected in new[] { "loaded saved index, 12 entries", "scan failed, IOException", "no change notifications, ArgumentException", "archive 1: scan Updated" })
+                Check.True(text.Contains(expected, StringComparison.Ordinal), $"missing '{expected}' in:\n{text}");
+        });
+
         runner.Test("results that refresh by themselves never move the selected row or the rows above it", () =>
         {
             static ResultItem Row(string name, bool dir = false) => new(name, "/x/" + name, dir, [name]);
