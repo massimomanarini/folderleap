@@ -62,6 +62,32 @@ public sealed class RootSnapshot
     }
 
     /// <summary>
+    /// True when the list is in the order a scan gives: the entries of a folder together and sorted by
+    /// name, each folder after its parent, the first folders first. Lists written by this program are.
+    /// </summary>
+    public bool IsInScanOrder()
+    {
+        int expected = 0;
+        var pending = new Stack<int>();
+        var inner = new List<int>();
+        pending.Push(-1);
+        while (pending.TryPop(out int folder))
+        {
+            inner.Clear();
+            int previous = -1;
+            for (int child = FirstChild(folder); child >= 0; child = _nextSibling![child + 1])
+            {
+                if (child != expected++) return false;
+                if (previous >= 0 && FolderTree.CompareNames(_names[previous], _names[child]) >= 0) return false;
+                previous = child;
+                if (_isDir[child] && FirstChild(child) >= 0) inner.Add(child);
+            }
+            for (int i = inner.Count - 1; i >= 0; i--) pending.Push(inner[i]);
+        }
+        return expected == Count;
+    }
+
+    /// <summary>
     /// Entry reached from the root by following <paramref name="names"/>, or -2 when it does not exist.
     /// An empty list is the root (-1).
     /// </summary>

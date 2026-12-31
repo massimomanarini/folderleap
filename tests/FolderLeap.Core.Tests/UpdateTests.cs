@@ -44,7 +44,7 @@ public static class UpdateTests
         public void Dispose() => Temp.Dispose();
     }
 
-    static int Found(Catalog catalog, string query) => catalog.Current.Index.Search(query, 50).Count;
+    static int Found(Catalog catalog, string query) => catalog.Current.Search(query, 50).Count;
 
     static void WaitUntil(Func<bool> condition, string what, int seconds = 20)
     {

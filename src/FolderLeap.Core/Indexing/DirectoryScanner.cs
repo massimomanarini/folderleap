@@ -47,7 +47,7 @@ public sealed class DirectoryScanner(IDirectoryLister lister, NameFilter filter,
         ArgumentException.ThrowIfNullOrEmpty(rootPath);
         var watch = Stopwatch.StartNew();
         var tree = new FolderTree();
-        var walk = new TreeWalk(lister, filter, rootPath, tree, previous, options);
+        var walk = new TreeWalk(lister, filter, rootPath, tree, previous is null ? null : ArchiveIndex.FromSnapshot("previous", previous), options);
         walk.Enqueue(FolderTree.Root);
         switch (walk.Run(ct))
         {

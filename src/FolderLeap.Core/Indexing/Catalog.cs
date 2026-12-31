@@ -61,6 +61,14 @@ public sealed record RootStatus(
     public string Notifications { get; init; } = "";
     public int NotificationsReceived { get; init; }
     public int FoldersWaiting { get; init; }
+    /// <summary>Entries held in the small part of the index: what changed since the two parts were last put together.</summary>
+    public int PendingChanges { get; init; }
+    /// <summary>Folders whose content is held in the small part.</summary>
+    public int ChangedFolders { get; init; }
+    /// <summary>How many times the two parts were put together since the program started.</summary>
+    public int Merges { get; init; }
+    /// <summary>True while changed folders are only collected, because nobody is looking: see <see cref="IndexService.SetAttention"/>.</summary>
+    public bool Resting { get; init; }
 }
 
 public enum ScanOutcome
@@ -109,48 +117,100 @@ public sealed class CatalogOptions
     /// </summary>
     public int BudgetFactor { get; set; } = 20;
 
-    /// <summary>An index changed by updates of single folders is written to disk this long after the first change.</summary>
+    /// <summary>What changed is written to disk this long after the first change not yet saved.</summary>
     public TimeSpan SaveDelay { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The small part of an index is put together with the large one when it holds more entries than one
+    /// part in this many of the archive, but never for fewer than <see cref="MergeMinimum"/> and always
+    /// beyond <see cref="MergeMaximum"/>. Until then a change costs what changed; putting the parts
+    /// together costs as much as building the index, so it must be rare.
+    /// </summary>
+    public int MergeFraction { get; set; } = 8;
+
+    public int MergeMinimum { get; set; } = 20_000;
+
+    public int MergeMaximum { get; set; } = 60_000;
+
+    /// <summary>After work that used much memory for a short time, ask the runtime to give it back.</summary>
+    public bool ReleaseMemory { get; set; } = true;
+
+    public int MergeLimit(int entries) =>
+        Math.Clamp(entries / Math.Max(1, MergeFraction), MergeMinimum, Math.Max(MergeMinimum, MergeMaximum));
 }
 
 /// <summary>
-/// The searchable index of all roots plus what is needed to turn a result into a real path.
-/// Immutable: every update publishes a new view.
+/// What can be searched right now: the index of every root, plus what is needed to turn a result into a
+/// real path. Immutable: every update publishes a new view, which shares with the one before everything
+/// that did not change. Entry ids belong to one view.
 /// </summary>
 public sealed class CatalogView
 {
     readonly RootConfig[] _roots;
-    readonly int[] _rootEntryIds;       // ascending: entries of root r are _rootEntryIds[r] .. _rootEntryIds[r + 1] - 1
+    readonly ArchiveIndex[] _indexes;
+    readonly int[] _firstId;            // ids of root r: _firstId[r] .. _firstId[r + 1] - 1
 
-    internal CatalogView(NameIndex index, RootConfig[] roots, int[] rootEntryIds)
+    /// <param name="roots">Roots in configuration order.</param>
+    /// <param name="indexes">The index of each root, in the same order.</param>
+    public CatalogView(RootConfig[] roots, ArchiveIndex[] indexes)
     {
-        Index = index;
+        ArgumentNullException.ThrowIfNull(roots);
+        ArgumentNullException.ThrowIfNull(indexes);
+        if (roots.Length != indexes.Length) throw new ArgumentException("One index for each root.");
         _roots = roots;
-        _rootEntryIds = rootEntryIds;
+        _indexes = indexes;
+        _firstId = new int[roots.Length + 1];
+        long entries = 0;
+        for (int r = 0; r < roots.Length; r++)
+        {
+            _firstId[r + 1] = checked(_firstId[r] + indexes[r].IdLimit);
+            entries += indexes[r].Count + 1;
+        }
+        EntryCount = (int)Math.Min(entries, int.MaxValue);
     }
 
-    public static CatalogView Empty { get; } = new(NameIndex.Empty, [], []);
-
-    public NameIndex Index { get; }
+    public static CatalogView Empty { get; } = new([], []);
 
     public int RootCount => _roots.Length;
 
-    /// <summary>The configured root an entry belongs to.</summary>
-    public RootConfig RootOf(int id)
+    /// <summary>Entries that can be found, the roots themselves included.</summary>
+    public int EntryCount { get; }
+
+    int RootIndexOf(int id)
     {
-        if ((uint)id >= (uint)Index.Count) throw new ArgumentOutOfRangeException(nameof(id));
-        int position = Array.BinarySearch(_rootEntryIds, id);
-        if (position < 0) position = ~position - 1;
-        return _roots[position];
+        if (id < 0 || id >= _firstId[^1]) throw new ArgumentOutOfRangeException(nameof(id));
+        int position = Array.BinarySearch(_firstId, id);
+        if (position < 0) return ~position - 1;
+        while (position < _roots.Length - 1 && _firstId[position + 1] == id) position++;
+        return position;
     }
 
-    public bool IsRoot(int id) => Index.GetParent(id) < 0;
+    /// <summary>The configured root an entry belongs to.</summary>
+    public RootConfig RootOf(int id) => _roots[RootIndexOf(id)];
+
+    /// <summary>The id in this view of an entry of the index of a root.</summary>
+    public int IdOf(int root, int idInIndex) => _firstId[root] + idInIndex;
+
+    public bool IsRoot(int id) => id == _firstId[RootIndexOf(id)];
+
+    public string GetName(int id)
+    {
+        int r = RootIndexOf(id);
+        return _indexes[r].GetName(id - _firstId[r]);
+    }
+
+    public bool IsDirectory(int id)
+    {
+        int r = RootIndexOf(id);
+        return _indexes[r].IsDirectory(id - _firstId[r]);
+    }
 
     /// <summary>Real path of an entry on this computer.</summary>
     public string FullPathOf(int id)
     {
-        var root = RootOf(id);
-        return IsRoot(id) ? root.Path : Path.Join(root.Path, Index.RelativePathOf(id, Path.DirectorySeparatorChar));
+        int r = RootIndexOf(id);
+        int local = id - _firstId[r];
+        return local == 0 ? _roots[r].Path : Path.Join(_roots[r].Path, _indexes[r].RelativePathOf(local, Path.DirectorySeparatorChar));
     }
 
     /// <summary>
@@ -159,44 +219,117 @@ public sealed class CatalogView
     /// </summary>
     public List<string> DisplayPartsOf(int id, bool includeRootLabel)
     {
-        var parts = new List<string>();
-        for (int e = id; e >= 0; e = Index.GetParent(e))
-            if (includeRootLabel || Index.GetParent(e) >= 0 || e == id) parts.Add(Index.GetName(e));
-        parts.Reverse();
+        int r = RootIndexOf(id);
+        int local = id - _firstId[r];
+        var parts = _indexes[r].RelativeNames(local);
+        if (includeRootLabel || local == 0) parts.Insert(0, _indexes[r].Label);
         return parts;
     }
 
     /// <summary>Path for display: labels and names joined by <paramref name="separator"/>.</summary>
     public string DisplayPathOf(int id, string separator, bool includeRootLabel) =>
         string.Join(separator, DisplayPartsOf(id, includeRootLabel));
+
+    /// <summary>
+    /// Finds the best entries of all roots, by the rules of <see cref="NameIndex.Search"/>. With equal
+    /// scores the root listed first in the configuration comes first, and inside a root the order is the
+    /// one of a complete scan.
+    /// </summary>
+    /// <param name="usage">Null, or the number of recent uses of some entries, by entry id of this view.</param>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public List<Hit> Search(string query, int max, IReadOnlyDictionary<int, int>? usage = null, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentOutOfRangeException.ThrowIfNegative(max);
+        ct.ThrowIfCancellationRequested();
+        var words = NameIndex.ParseQuery(query);
+        if (words.Length == 0 || max == 0 || _roots.Length == 0) return [];
+        var parsed = new SearchQuery(words);
+        var all = new List<(int Score, int Root, int Rank, int Id)>();
+        for (int r = 0; r < _roots.Length; r++)
+        {
+            Dictionary<int, int>? mine = null;
+            if (usage is { Count: > 0 })
+            {
+                foreach (var (id, uses) in usage)
+                    if (id >= _firstId[r] && id < _firstId[r + 1]) (mine ??= [])[id - _firstId[r]] = uses;
+            }
+            var found = _indexes[r].Search(parsed, max, mine, ct);
+            for (int i = 0; i < found.Count; i++) all.Add((found[i].Score, r, i, _firstId[r] + found[i].Id));
+        }
+        if (_roots.Length > 1)
+            all.Sort(static (a, b) => a.Score != b.Score ? b.Score.CompareTo(a.Score) : a.Root != b.Root ? a.Root.CompareTo(b.Root) : a.Rank.CompareTo(b.Rank));
+        var hits = new List<Hit>(Math.Min(max, all.Count));
+        for (int i = 0; i < all.Count && i < max; i++) hits.Add(new Hit(all[i].Id, all[i].Score));
+        return hits;
+    }
+
+    /// <summary>Searches, and only when nothing is found tries once more with typos corrected.</summary>
+    public SearchResult SearchWithCorrection(string query, int max, IReadOnlyDictionary<int, int>? usage = null, CancellationToken ct = default)
+    {
+        var hits = Search(query, max, usage, ct);
+        if (hits.Count > 0 || max == 0) return new SearchResult(hits, null);
+        string? corrected = Correct(query, ct);
+        if (corrected is null) return new SearchResult(hits, null);
+        hits = Search(corrected, max, usage, ct);
+        return new SearchResult(hits, hits.Count > 0 ? corrected : null);
+    }
+
+    /// <summary>The query with typos corrected, by the rules of <see cref="NameIndex.Correct"/> over the names of all roots; null when there is nothing to correct.</summary>
+    public string? Correct(string query, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var vocabularies = new List<IEnumerable<KeyValuePair<string, int>>>();
+        bool collected = false;
+        return Correction.Correct(query,
+            (parsed, t) =>
+            {
+                foreach (var index in _indexes)
+                    if (index.Occurs(parsed.Words[t], parsed.Sigs[t], ct)) return true;
+                if (!collected)
+                {
+                    foreach (var index in _indexes) index.AddVocabularies(vocabularies);
+                    collected = true;
+                }
+                return false;
+            },
+            vocabularies, ct);
+    }
 }
 
 /// <summary>
-/// Keeps one snapshot per configured root and the merged index built from them. Each root is scanned,
-/// judged and saved on its own, so a root that is offline never affects the others. Thread-safe.
+/// Keeps one index per configured root and the view that searches them all. Each root is scanned, judged
+/// and saved on its own, so a root that is offline never affects the others. Thread-safe.
 ///
 /// Three things change the index of a root:
-/// a complete scan, judged as a whole by rule 3 before it replaces anything;
+/// a complete scan, judged as a whole by rule 3 before it changes anything;
 /// the first indexing, whose findings are searchable while it goes on and are kept apart from complete
 /// indexes (in memory by a flag, on disk in another file) so that they are never taken for one;
 /// and updates of single folders, which only start from a complete index and can never remove more
 /// than one complete scan would be allowed to.
+///
+/// An index has a large part that is not touched and a small part with what changed
+/// (<see cref="ArchiveIndex"/>). An update of single folders, and a complete scan that finds little
+/// changed, only write to the small part: what they cost depends on what changed. The two parts are put
+/// together when the small one has grown (<see cref="CatalogOptions.MergeLimit"/>).
 /// </summary>
 public sealed class Catalog
 {
     /// <summary>Folders remembered for reading again after a complete scan; beyond this they are not tracked one by one.</summary>
     const int MaxTouched = 5000;
 
-    sealed class Root(RootConfig config, int number)
+    sealed class Root(RootConfig config, int number, NameFilter filter)
     {
         public readonly RootConfig Config = config;
         public readonly int Number = number;
+        public readonly NameFilter Filter = filter;
+        public readonly ArchiveIndex Nothing = ArchiveIndex.Empty(config.Label);
         public readonly SnapshotGuard Guard = new();
         public readonly Lock ScanGate = new();
-        public readonly Lock UpdateGate = new();
+        public readonly Lock UpdateGate = new();    // held by whoever replaces Index with one made from it
         public readonly BlockedReaders Blocked = new();
-        public RootSnapshot? Snapshot;
-        public bool IsPartial;                  // Snapshot comes from a first indexing that is not finished
+        public ArchiveIndex? Index;
+        public bool IsPartial;                  // Index comes from a first indexing that is not finished
         public FolderTree? ResumeTree;          // the unfinished first indexing, to continue from
         public TimeSpan ElapsedBefore;          // time spent on it by earlier attempts
         public RootState State = RootState.NotScannedYet;
@@ -212,31 +345,31 @@ public sealed class Catalog
         public int Baseline;                    // entries when the last complete scan was accepted
         public int RemovedSinceBaseline;        // entries removed since then by updates of single folders
         public bool HeldBack;
-        public bool Unsaved;
+        public byte[]? FileHash;                // SHA-256 of the index file, when it holds the large part of Index
+        public bool Unsaved;                    // something of Index is not on disk
         public long UnsavedSince;
+        public bool ScanRequested;              // the exclusions changed: a complete scan must bring back what is no longer excluded
         public List<string>? Touched;           // folders updated while a complete scan was running
         public int FolderUpdates;
         public DateTime? LastFolderUpdateUtc;
+        public int Merges;
 
         public string Name => "archive " + Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     readonly Root[] _roots;
     readonly string _dataDirectory;
-    readonly NameFilter _filter;
     readonly IDirectoryLister _lister;
     readonly TimeProvider _time;
     readonly Action<string> _log;
     readonly CatalogOptions _options;
     readonly Lock _gate = new();
-    readonly Lock _rebuildGate = new();
     readonly Lock _stateGate = new();
     CatalogView _view = CatalogView.Empty;
-    long _version, _builtVersion = -1;
-    double _lastRebuildMs;
 
     /// <param name="roots">Roots in configuration order: with equal scores, earlier roots come first in results.</param>
     /// <param name="dataDirectory">Folder for the index files. Created when missing.</param>
+    /// <param name="filter">The names left out everywhere. The folders left out of each root are taken from its configuration.</param>
     /// <param name="log">Receives short messages without file, folder or archive names.</param>
     public Catalog(IEnumerable<RootConfig> roots, string dataDirectory, NameFilter filter,
         IDirectoryLister? lister = null, TimeProvider? timeProvider = null, Action<string>? log = null, CatalogOptions? options = null)
@@ -244,23 +377,23 @@ public sealed class Catalog
         ArgumentNullException.ThrowIfNull(roots);
         ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
         ArgumentNullException.ThrowIfNull(filter);
-        _roots = roots.Select((r, i) => new Root(r, i + 1)).ToArray();
+        var list = roots.ToList();
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var root in _roots)
+        foreach (var root in list)
         {
-            if (!AppConfig.IsValidId(root.Config.Id)) throw new ArgumentException($"Invalid root id '{root.Config.Id}'.", nameof(roots));
-            if (!ids.Add(root.Config.Id)) throw new ArgumentException($"Duplicate root id '{root.Config.Id}'.", nameof(roots));
-            if (string.IsNullOrEmpty(root.Config.Label)) throw new ArgumentException($"Root '{root.Config.Id}' has no label.", nameof(roots));
-            if (string.IsNullOrEmpty(root.Config.Path)) throw new ArgumentException($"Root '{root.Config.Id}' has no path.", nameof(roots));
+            if (!AppConfig.IsValidId(root.Id)) throw new ArgumentException($"Invalid root id '{root.Id}'.", nameof(roots));
+            if (!ids.Add(root.Id)) throw new ArgumentException($"Duplicate root id '{root.Id}'.", nameof(roots));
+            if (string.IsNullOrEmpty(root.Label)) throw new ArgumentException($"Root '{root.Id}' has no label.", nameof(roots));
+            if (string.IsNullOrEmpty(root.Path)) throw new ArgumentException($"Root '{root.Id}' has no path.", nameof(roots));
         }
+        _roots = list.Select((r, i) => new Root(r, i + 1, r.ExcludeFolders is { Count: > 0 } ? filter.WithFolders(r.ExcludeFolders) : filter)).ToArray();
         _dataDirectory = dataDirectory;
-        _filter = filter;
         _lister = lister ?? FileSystemLister.Instance;
         _time = timeProvider ?? TimeProvider.System;
         _log = log ?? (_ => { });
         _options = options ?? new CatalogOptions();
         Scanner = new DirectoryScanner(_lister, filter, _time, _options.Walk);
-        Publish();
+        lock (_gate) Publish();
     }
 
     /// <summary>Raised, on the thread that made the change, after a new view or a new status is available.</summary>
@@ -276,10 +409,14 @@ public sealed class Catalog
     /// <summary>Folder where the index files are written.</summary>
     public string DataDirectory => _dataDirectory;
 
-    /// <summary>How long the last rebuild of the merged index took.</summary>
-    public TimeSpan LastRebuildTime => TimeSpan.FromMilliseconds(Volatile.Read(ref _lastRebuildMs));
+    /// <summary>The rules for what is left out of a root: the names valid everywhere and the folders of that root.</summary>
+    public NameFilter FilterOf(string rootId) => Find(rootId).Filter;
 
+    /// <summary>The large part of the index of a root, as of the last time the two parts were put together.</summary>
     public string IndexFilePath(string rootId) => Path.Combine(_dataDirectory, $"index-{rootId}.bin");
+
+    /// <summary>What changed since the index file was written.</summary>
+    public string ChangesFilePath(string rootId) => Path.Combine(_dataDirectory, $"changes-{rootId}.bin");
 
     /// <summary>File of a first indexing that is not finished. Never read as an index.</summary>
     public string PartialFilePath(string rootId) => Path.Combine(_dataDirectory, $"partial-{rootId}.bin");
@@ -298,14 +435,14 @@ public sealed class Catalog
     }
 
     RootStatus StatusOf(Root r) =>
-        new(r.Config.Id, r.Config.Label, r.State, r.Snapshot?.Count ?? 0, r.IndexTimeUtc, r.LastScanDuration,
+        new(r.Config.Id, r.Config.Label, r.State, r.Index?.Count ?? 0, r.IndexTimeUtc, r.LastScanDuration,
             r.Failed + r.TimedOut, r.IsScanning)
         {
             Number = r.Number,
             Kind = r.Config.Kind,
             Mode = r.Config.Mode,
-            HasCompleteIndex = r.Snapshot is not null && !r.IsPartial,
-            ScanElapsed = r.IsScanning || r.Snapshot is null || r.IsPartial ? r.ScanElapsed : TimeSpan.Zero,
+            HasCompleteIndex = r.Index is not null && !r.IsPartial,
+            ScanElapsed = r.IsScanning || r.Index is null || r.IsPartial ? r.ScanElapsed : TimeSpan.Zero,
             ScanEntries = r.ScanEntries,
             ScanFolders = r.ScanFolders,
             LastProgressUtc = r.LastProgressUtc,
@@ -318,6 +455,9 @@ public sealed class Catalog
             UpdateHeldBack = r.HeldBack,
             FolderUpdates = r.FolderUpdates,
             LastFolderUpdateUtc = r.LastFolderUpdateUtc,
+            PendingChanges = r.Index?.PendingChanges ?? 0,
+            ChangedFolders = r.Index?.ChangedFolders ?? 0,
+            Merges = r.Merges,
         };
 
     Root Find(string rootId) =>
@@ -326,8 +466,45 @@ public sealed class Catalog
     DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
 
     /// <summary>
+    /// The content of the index of a root as a plain list, as a complete scan would give it; null when
+    /// nothing is known yet. It costs as much as the archive is large: for tests and diagnostics.
+    /// </summary>
+    public RootSnapshot? ToSnapshot(string rootId)
+    {
+        var root = Find(rootId);
+        ArchiveIndex? index;
+        DateTime time;
+        lock (_gate)
+        {
+            index = root.Index;
+            time = root.IndexTimeUtc ?? UtcNow;
+        }
+        return index?.ToSnapshot(root.Config.Path, time);
+    }
+
+    /// <summary>
+    /// True, once, when the saved index of a root was made with other exclusions: a complete scan is
+    /// needed soon to bring back what is no longer excluded.
+    /// </summary>
+    public bool TakeScanRequest(string rootId)
+    {
+        var root = Find(rootId);
+        lock (_gate)
+        {
+            bool requested = root.ScanRequested;
+            root.ScanRequested = false;
+            return requested;
+        }
+    }
+
+    /// <summary>
     /// Loads what was saved for every root, so searching works before any scan: the index of the last
-    /// complete scan, or else the findings of a first indexing that was interrupted.
+    /// complete scan with the changes saved after it, or else the findings of a first indexing that was
+    /// interrupted.
+    ///
+    /// An index saved with other exclusions is brought in line with the ones in use now: what they leave
+    /// out is taken away at once. So a smaller count after the user excluded something is not, for rule 3,
+    /// a drop to be suspicious of; anything else that is missing still is.
     /// </summary>
     public void LoadSaved()
     {
@@ -336,47 +513,89 @@ public sealed class Catalog
         foreach (var root in _roots)
         {
             string id = root.Config.Id;
-            var snapshot = SnapshotFile.TryLoad(IndexFilePath(id), root.Config.Path);
+            ArchiveIndex? index = null;
+            var snapshot = SnapshotFile.TryLoad(IndexFilePath(id), root.Config.Path, out byte[]? hash);
             if (snapshot is not null)
             {
+                try
+                {
+                    index = ArchiveIndex.FromSnapshot(root.Config.Label, snapshot);
+                }
+                catch (ArgumentException)
+                {
+                    // Two entries of a folder with the same name: not a list this program wrote.
+                }
+            }
+            if (index is not null)
+            {
+                int baseline = index.Count, removed = 0;
+                bool unsaved = false, scanRequested = false;
+                if (ChangesFile.TryLoad(ChangesFilePath(id), hash) is { } saved && index.WithSavedChanges(saved.Listings) is { } changed)
+                {
+                    index = changed;
+                    baseline = Math.Max(saved.Baseline, 0);
+                    removed = saved.RemovedSinceBaseline;
+                }
+                state.Roots.TryGetValue(id, out var known);
+                if (known is not null && !string.Equals(known.Path, root.Config.Path, StringComparison.OrdinalIgnoreCase)) known = null;
+                if (known?.Exclusions != root.Filter.Signature)
+                {
+                    var filter = root.Filter;
+                    var allowed = index.Without((path, _) => filter.IsExcludedEntry(path));
+                    if (!ReferenceEquals(allowed, index))
+                    {
+                        _log($"{root.Name}: {index.Count - allowed.Count} entries left out by the exclusions in use now");
+                        index = allowed;
+                        hash = null;
+                        baseline = index.Count;
+                        removed = 0;
+                        unsaved = true;
+                    }
+                    scanRequested = known?.Exclusions is not null;
+                }
                 lock (_gate)
                 {
-                    if (root.Snapshot is not null) continue;        // a scan was faster
-                    root.Snapshot = snapshot;
+                    if (root.Index is not null) continue;        // a scan was faster
+                    root.Index = index;
                     root.IsPartial = false;
-                    root.IndexTimeUtc = snapshot.ScannedAtUtc;
-                    if (state.Roots.TryGetValue(id, out var saved)
-                        && string.Equals(saved.Path, root.Config.Path, StringComparison.OrdinalIgnoreCase))
+                    root.IndexTimeUtc = snapshot!.ScannedAtUtc;
+                    if (known is not null)
                     {
-                        if (saved.LastFullUtc > snapshot.ScannedAtUtc && saved.LastFullUtc <= UtcNow) root.IndexTimeUtc = saved.LastFullUtc;
-                        if (saved.Seconds is >= 0 and < 1e7) root.LastScanDuration = TimeSpan.FromSeconds(saved.Seconds);
+                        if (known.LastFullUtc > snapshot.ScannedAtUtc && known.LastFullUtc <= UtcNow) root.IndexTimeUtc = known.LastFullUtc;
+                        if (known.Seconds is >= 0 and < 1e7) root.LastScanDuration = TimeSpan.FromSeconds(known.Seconds);
                     }
                     root.State = RootState.UpToDate;
-                    root.Baseline = snapshot.Count;
-                    _version++;
+                    root.Baseline = baseline;
+                    root.RemovedSinceBaseline = removed;
+                    root.FileHash = hash;
+                    root.Unsaved = unsaved;
+                    root.UnsavedSince = Environment.TickCount64;
+                    root.ScanRequested = scanRequested;
+                    Publish();
                     any = true;
                 }
-                _log($"{root.Name}: loaded saved index, {snapshot.Count} entries");
+                _log($"{root.Name}: loaded saved index, {index.Count} entries, {index.PendingChanges} of them from changes saved after it");
                 continue;
             }
-            var partial = PartialFile.TryLoad(PartialFilePath(id), root.Config.Path, _filter.Signature, UtcNow);
+            var partial = PartialFile.TryLoad(PartialFilePath(id), root.Config.Path, root.Filter.Signature, UtcNow);
             if (partial is null) continue;
             var tree = FolderTree.FromSnapshot(partial.Snapshot, partial.Unread);
+            var found = ArchiveIndex.FromSnapshot(root.Config.Label, partial.Snapshot);
             lock (_gate)
             {
-                if (root.Snapshot is not null) continue;
-                root.Snapshot = partial.Snapshot;
+                if (root.Index is not null) continue;
+                root.Index = found;
                 root.IsPartial = true;
                 root.ResumeTree = tree;
                 root.ElapsedBefore = root.ScanElapsed = partial.Elapsed;
                 root.ScanEntries = partial.Snapshot.Count;
-                _version++;
+                Publish();
                 any = true;
             }
             _log($"{root.Name}: loaded unfinished first indexing, {partial.Snapshot.Count} entries");
         }
         if (!any) return;
-        Publish();
+        ReleaseMemory();
         Changed?.Invoke();
     }
 
@@ -393,12 +612,12 @@ public sealed class Catalog
         var root = Find(rootId);
         lock (root.ScanGate)
         {
-            RootSnapshot? previous;
+            ArchiveIndex? previous;
             FolderTree tree;
             TimeSpan elapsedBefore;
             lock (_gate)
             {
-                previous = root.IsPartial ? null : root.Snapshot;
+                previous = root.IsPartial ? null : root.Index;
                 tree = previous is null ? root.ResumeTree ?? new FolderTree() : new FolderTree();
                 elapsedBefore = previous is null ? root.ElapsedBefore : TimeSpan.Zero;
                 root.ResumeTree = null;
@@ -418,7 +637,7 @@ public sealed class Catalog
             ScanOutcome outcome;
             try
             {
-                var walk = new TreeWalk(_lister, _filter, root.Config.Path, tree, previous, _options.Walk, root.Blocked);
+                var walk = new TreeWalk(_lister, root.Filter, root.Config.Path, tree, previous, _options.Walk, root.Blocked);
                 foreach (int folder in tree.PendingByLevel()) walk.Enqueue(folder);
                 var progress = new ScanProgress(this, root, walk, watch, elapsedBefore, first);
                 var end = walk.Run(ct, progress.Tick);
@@ -546,13 +765,13 @@ public sealed class Catalog
                 folders = walk.FoldersRead;
                 snapshot = walk.Tree.ToSnapshot(root.Config.Path, catalog.UtcNow, out _);
             }
+            var index = ArchiveIndex.FromSnapshot(root.Config.Label, snapshot);
             lock (catalog._gate)
             {
-                root.Snapshot = snapshot;
+                root.Index = index;
                 root.IsPartial = true;
-                catalog._version++;
+                catalog.Publish();
             }
-            catalog.Publish();
             _publishedFolders = folders;
             long cost = Environment.TickCount64 - started;
             _nextPublish = Environment.TickCount64 + Math.Max((long)catalog._options.PartialPublishGap.TotalMilliseconds, cost * catalog._options.BudgetFactor);
@@ -574,7 +793,7 @@ public sealed class Catalog
             {
                 Directory.CreateDirectory(catalog._dataDirectory);
                 PartialFile.Save(catalog.PartialFilePath(root.Config.Id),
-                    new PartialScan(snapshot, unread ?? new byte[snapshot.Count], elapsedBefore + watch.Elapsed, catalog._filter.Signature));
+                    new PartialScan(snapshot, unread ?? new byte[snapshot.Count], elapsedBefore + watch.Elapsed, root.Filter.Signature));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -586,59 +805,92 @@ public sealed class Catalog
         }
     }
 
+    /// <summary>
+    /// A complete scan ended: judge it by rule 3 and put it in use. What differs from the index in use is
+    /// applied as changes to its small part when it is little; otherwise a new index is built.
+    /// </summary>
     ScanOutcome Apply(Root root, FolderTree tree, TreeWalk walk, TimeSpan duration, bool first)
     {
-        var snapshot = tree.ToSnapshot(root.Config.Path, UtcNow, out _);
-        RootSnapshot? toSave = null;
         ScanOutcome outcome;
-        lock (_gate)
+        bool rebuilt = false;
+        DateTime now = UtcNow;
+        lock (root.UpdateGate)
         {
             // What is compared and replaced is the complete index in use now: it may have been updated
             // folder by folder while this scan ran. An unfinished first indexing is never a term of comparison.
-            var live = root.IsPartial ? null : root.Snapshot;
-            root.LastScanDuration = duration;
-            switch (root.Guard.Evaluate(live?.Count, snapshot.Count))
+            ArchiveIndex? live;
+            lock (_gate)
             {
-                case GuardDecision.KeepPreviousDropNotConfirmed:
-                    root.State = RootState.DropNotConfirmed;
-                    return ScanOutcome.KeptPreviousDropNotConfirmed;
-                case GuardDecision.KeepPreviousEmpty:
-                    root.State = RootState.EmptyNotAccepted;
-                    return ScanOutcome.KeptPreviousEmpty;
+                live = root.IsPartial ? null : root.Index;
+                root.LastScanDuration = duration;
+                switch (root.Guard.Evaluate(live?.Count, tree.Count))
+                {
+                    case GuardDecision.KeepPreviousDropNotConfirmed:
+                        root.State = RootState.DropNotConfirmed;
+                        return ScanOutcome.KeptPreviousDropNotConfirmed;
+                    case GuardDecision.KeepPreviousEmpty:
+                        root.State = RootState.EmptyNotAccepted;
+                        return ScanOutcome.KeptPreviousEmpty;
+                }
             }
-            root.State = RootState.UpToDate;
-            root.IndexTimeUtc = snapshot.ScannedAtUtc;
-            root.Failed = walk.Failed;
-            root.TimedOut = walk.TimedOut;
-            root.Denied = walk.Denied;
-            root.TooDeep = walk.TooDeep;
-            root.LimitReached = walk.LimitReached;
-            root.ErrorKinds = Describe(walk.ErrorKinds, null);
-            root.Baseline = snapshot.Count;
-            root.RemovedSinceBaseline = 0;
-            root.HeldBack = false;
-            root.ElapsedBefore = TimeSpan.Zero;
-            if (live is not null && live.ContentEquals(snapshot))
+
+            ArchiveIndex? next = null;
+            if (live is not null)
             {
-                outcome = ScanOutcome.Unchanged;        // same entries: keep the index and the ids as they are
+                int limit = _options.MergeLimit(live.Count);
+                var changes = live.ChangesTo(tree, Math.Max(0, limit - live.PendingChanges));
+                if (changes is { Count: 0 }) next = live;       // same entries: keep the index and the ids as they are
+                else if (changes is not null) next = live.Apply(changes);
+                if (next is not null && next.PendingChanges > limit)
+                {
+                    next = next.Merged();
+                    rebuilt = true;
+                }
             }
-            else
+            if (next is null)
             {
-                root.Snapshot = snapshot;
-                root.IsPartial = false;
-                root.Unsaved = false;
-                _version++;
-                toSave = snapshot;
-                outcome = ScanOutcome.Updated;
+                next = ArchiveIndex.FromSnapshot(root.Config.Label, tree.ToSnapshot(root.Config.Path, now, out _));
+                rebuilt = true;
             }
-        }
-        if (toSave is not null)
-        {
-            Publish();
-            Save(root, toSave);
+
+            lock (_gate)
+            {
+                root.State = RootState.UpToDate;
+                root.IndexTimeUtc = now;
+                root.Failed = walk.Failed;
+                root.TimedOut = walk.TimedOut;
+                root.Denied = walk.Denied;
+                root.TooDeep = walk.TooDeep;
+                root.LimitReached = walk.LimitReached;
+                root.ErrorKinds = Describe(walk.ErrorKinds, null);
+                root.Baseline = next.Count;
+                root.RemovedSinceBaseline = 0;
+                root.HeldBack = false;
+                root.ElapsedBefore = TimeSpan.Zero;
+                if (ReferenceEquals(next, live))
+                {
+                    outcome = ScanOutcome.Unchanged;
+                }
+                else
+                {
+                    root.Index = next;
+                    root.IsPartial = false;
+                    if (rebuilt)
+                    {
+                        root.FileHash = null;
+                        if (live is not null) root.Merges++;
+                    }
+                    MarkUnsaved(root);
+                    Publish();
+                    outcome = ScanOutcome.Updated;
+                }
+            }
+            // A scan is rare: what it changed goes to disk at once, the large file only when it was built again.
+            if (outcome == ScanOutcome.Updated) Save(root);
         }
         if (first) TryDelete(PartialFilePath(root.Config.Id));
-        SaveState(root, snapshot.ScannedAtUtc, duration);
+        SaveState(root, now, duration);
+        if (rebuilt) ReleaseMemory();
         return outcome;
     }
 
@@ -648,6 +900,9 @@ public sealed class Catalog
     /// many known folders inside them. A path that is not a known folder stands for the closest known
     /// folder above it.
     ///
+    /// The cost depends on the folders read and on what changed in them, not on the size of the archive:
+    /// the index is looked at through <see cref="FolderTree.OverIndex"/> and only its small part is written.
+    ///
     /// Rule 3 holds here as for a complete scan. Nothing is applied when the root cannot be read or shows
     /// no entries at all, and since the last complete scan these updates may remove, all together, no more
     /// than what one complete scan is allowed to lose: beyond that the change waits for a complete scan.
@@ -656,15 +911,17 @@ public sealed class Catalog
     {
         var root = Find(rootId);
         ArgumentNullException.ThrowIfNull(fullPaths);
+        bool merged = false;
+        UpdateOutcome outcome;
         lock (root.UpdateGate)
         {
-            RootSnapshot? before;
-            lock (_gate) before = root.IsPartial ? null : root.Snapshot;
+            ArchiveIndex? before;
+            lock (_gate) before = root.IsPartial ? null : root.Index;
             if (before is null) return UpdateOutcome.NotReady;
             try
             {
-                var tree = FolderTree.FromSnapshot(before);
-                var walk = new TreeWalk(_lister, _filter, root.Config.Path, tree, null, _options.Walk, root.Blocked, update: true)
+                var tree = FolderTree.OverIndex(before);
+                var walk = new TreeWalk(_lister, root.Filter, root.Config.Path, tree, null, _options.Walk, root.Blocked, update: true)
                 {
                     ExtraFolders = alsoSubfolders,
                 };
@@ -692,13 +949,12 @@ public sealed class Catalog
                     };
                 }
 
-                UpdateOutcome outcome;
                 lock (_gate)
                 {
                     root.FolderUpdates++;
                     root.LastFolderUpdateUtc = UtcNow;
-                    if (!ReferenceEquals(root.Snapshot, before) || root.IsPartial) return UpdateOutcome.Superseded;
-                    if (root.IsScanning && asked > 0)
+                    if (!ReferenceEquals(root.Index, before) || root.IsPartial) return UpdateOutcome.Superseded;
+                    if (root.IsScanning)
                     {
                         // The scan in progress may have read these folders before they changed: read them again after it.
                         root.Touched ??= [];
@@ -717,18 +973,34 @@ public sealed class Catalog
                     }
                     else
                     {
-                        root.Snapshot = tree.ToSnapshot(root.Config.Path, before.ScannedAtUtc, out _);
-                        root.RemovedSinceBaseline += walk.Removed;
-                        if (!root.Unsaved) root.UnsavedSince = Environment.TickCount64;
-                        root.Unsaved = true;
-                        _version++;
                         outcome = UpdateOutcome.Updated;
                     }
                 }
-                if (outcome == UpdateOutcome.Updated) Publish();
-                _log($"{root.Name}: folder update {outcome}, folders {walk.FoldersRead}, added {walk.Added}, removed {walk.Removed}, failed {walk.Failed + walk.TimedOut}");
-                Changed?.Invoke();
-                return outcome;
+                if (outcome == UpdateOutcome.Updated)
+                {
+                    var next = before.Apply(tree.TakeChanges());
+                    if (ReferenceEquals(next, before)) return UpdateOutcome.Unchanged;
+                    if (next.PendingChanges > _options.MergeLimit(next.Count))
+                    {
+                        next = next.Merged();
+                        merged = true;
+                    }
+                    lock (_gate)
+                    {
+                        root.Index = next;
+                        root.RemovedSinceBaseline += walk.Removed;
+                        if (merged)
+                        {
+                            root.FileHash = null;
+                            root.Merges++;
+                        }
+                        MarkUnsaved(root);
+                        Publish();
+                    }
+                    if (merged) Save(root);
+                }
+                _log($"{root.Name}: folder update {outcome}, folders {walk.FoldersRead}, added {walk.Added}, removed {walk.Removed}, " +
+                     $"failed {walk.Failed + walk.TimedOut}" + (merged ? ", parts put together" : ""));
             }
             catch (Exception e) when (e is not (OperationCanceledException or OutOfMemoryException))
             {
@@ -736,6 +1008,9 @@ public sealed class Catalog
                 return UpdateOutcome.Failed;
             }
         }
+        if (merged) ReleaseMemory();
+        Changed?.Invoke();
+        return outcome;
     }
 
     /// <summary>
@@ -753,42 +1028,109 @@ public sealed class Catalog
         }
     }
 
+    /// <summary>Gate held.</summary>
+    static void MarkUnsaved(Root root)
+    {
+        if (!root.Unsaved) root.UnsavedSince = Environment.TickCount64;
+        root.Unsaved = true;
+    }
+
     /// <summary>
-    /// Writes the index of a root when updates of single folders changed it and it has not been saved for
-    /// a while, or at once with <paramref name="force"/>. Small updates do not write the file each time.
+    /// Writes what is not on disk yet, when it has been waiting for a while or at once with
+    /// <paramref name="force"/>: small updates do not write a file each time. Only what changed since the
+    /// index file is written, in its own small file; the index file itself is written when the two parts
+    /// of the index have just been put together.
     /// </summary>
     /// <returns>True when there are still changes waiting to be saved.</returns>
     public bool SaveIfDue(string rootId, bool force = false)
     {
         var root = Find(rootId);
-        RootSnapshot? snapshot;
         lock (_gate)
         {
-            if (!root.Unsaved || root.IsPartial || root.Snapshot is null) return false;
+            if (!root.Unsaved || root.IsPartial || root.Index is null) return false;
             if (!force && Environment.TickCount64 - root.UnsavedSince < (long)_options.SaveDelay.TotalMilliseconds) return true;
-            snapshot = root.Snapshot;
-            root.Unsaved = false;
         }
-        Save(root, snapshot);
-        return false;
+        lock (root.UpdateGate) Save(root);
+        lock (_gate) return root.Unsaved;
     }
 
-    /// <summary>Writes every index that has changes not saved yet. Call before the program ends.</summary>
+    /// <summary>Writes everything that is not saved yet. Call before the program ends.</summary>
     public void Flush()
     {
         foreach (var root in _roots) SaveIfDue(root.Config.Id, force: true);
     }
 
-    void Save(Root root, RootSnapshot snapshot)
+    /// <summary>
+    /// Puts the two parts of the index of a root together now, whatever their size, and writes the
+    /// index file. The program does it by itself when the small part has grown: see <see cref="CatalogOptions.MergeLimit"/>.
+    /// </summary>
+    public void MergeNow(string rootId)
     {
+        var root = Find(rootId);
+        lock (root.UpdateGate)
+        {
+            lock (_gate)
+            {
+                if (root.Index is not { PendingChanges: > 0 } index || root.IsPartial) return;
+                root.FileHash = null;
+                MarkUnsaved(root);
+            }
+            Save(root);
+        }
+        ReleaseMemory();
+        Changed?.Invoke();
+    }
+
+    /// <summary>The update gate of the root is held, so the index cannot change meanwhile.</summary>
+    void Save(Root root)
+    {
+        ArchiveIndex? index;
+        byte[]? hash;
+        DateTime time;
+        int baseline, removed;
+        lock (_gate)
+        {
+            index = root.Index;
+            if (index is null || root.IsPartial || !root.Unsaved) return;
+            hash = root.FileHash;
+            time = root.IndexTimeUtc ?? UtcNow;
+            baseline = root.Baseline;
+            removed = root.RemovedSinceBaseline;
+        }
         try
         {
             Directory.CreateDirectory(_dataDirectory);
-            SnapshotFile.Save(IndexFilePath(root.Config.Id), snapshot);
+            if (hash is null)
+            {
+                // The index file does not hold the large part: write it, with nothing left in the small one.
+                if (index.PendingChanges > 0)
+                {
+                    index = index.Merged();
+                    lock (_gate)
+                    {
+                        root.Index = index;
+                        root.Merges++;
+                        Publish();
+                    }
+                }
+                hash = SnapshotFile.Save(IndexFilePath(root.Config.Id), root.Config.Path, time, index);
+                // The changes file named the old index file: with the new one it would be ignored anyway.
+                TryDelete(ChangesFilePath(root.Config.Id));
+            }
+            else
+            {
+                ChangesFile.Save(ChangesFilePath(root.Config.Id), hash, new SavedChanges(index.PendingListings(), baseline, removed));
+            }
+            lock (_gate)
+            {
+                root.FileHash = hash;
+                root.Unsaved = false;
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             _log($"{root.Name}: index not saved, {e.GetType().Name}");
+            lock (_gate) root.UnsavedSince = Environment.TickCount64;      // tried again after the usual delay
         }
     }
 
@@ -800,7 +1142,13 @@ public sealed class Catalog
             {
                 Directory.CreateDirectory(_dataDirectory);
                 var state = ScanStateFile.Load(StateFilePath);
-                state.Roots[root.Config.Id] = new ScanStateFile.Entry { Path = root.Config.Path, LastFullUtc = lastFullUtc, Seconds = duration.TotalSeconds };
+                state.Roots[root.Config.Id] = new ScanStateFile.Entry
+                {
+                    Path = root.Config.Path,
+                    LastFullUtc = lastFullUtc,
+                    Seconds = duration.TotalSeconds,
+                    Exclusions = root.Filter.Signature,
+                };
                 foreach (var id in state.Roots.Keys.Where(id => _roots.All(r => r.Config.Id != id)).ToList()) state.Roots.Remove(id);
                 state.Save(StateFilePath);
             }
@@ -831,42 +1179,28 @@ public sealed class Catalog
     }
 
     /// <summary>
-    /// Builds the merged index from the current snapshots and puts it in use. The work is done outside the
-    /// lock that protects the state, so asking for the status never waits for it.
+    /// Building or loading an index uses for a moment several times the memory the index then keeps. The
+    /// runtime would give it back in its own time; a program that sits in the background all day asks at once.
+    /// </summary>
+    void ReleaseMemory()
+    {
+        if (!_options.ReleaseMemory) return;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false, compacting: false);
+    }
+
+    /// <summary>
+    /// Puts in use a view of the indexes as they are now. Gate held. It costs nothing that depends on the
+    /// size of the archives: the view only points to the index of each root.
     /// </summary>
     void Publish()
     {
-        lock (_rebuildGate)
+        var configs = new RootConfig[_roots.Length];
+        var indexes = new ArchiveIndex[_roots.Length];
+        for (int r = 0; r < _roots.Length; r++)
         {
-            long version;
-            var snapshots = new RootSnapshot?[_roots.Length];
-            lock (_gate)
-            {
-                version = _version;
-                for (int r = 0; r < _roots.Length; r++) snapshots[r] = _roots[r].Snapshot;
-            }
-            if (version == _builtVersion) return;
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            int total = _roots.Length;
-            foreach (var snapshot in snapshots) total += snapshot?.Count ?? 0;
-            var builder = new NameIndexBuilder(total);
-            var rootEntryIds = new int[_roots.Length];
-            for (int r = 0; r < _roots.Length; r++)
-            {
-                int rootEntry = builder.Add(_roots[r].Config.Label, -1, true);
-                rootEntryIds[r] = rootEntry;
-                if (snapshots[r] is not { } snapshot) continue;
-                int offset = rootEntry + 1;
-                for (int i = 0; i < snapshot.Count; i++)
-                {
-                    int parent = snapshot.GetParent(i);
-                    builder.Add(snapshot.GetName(i), parent < 0 ? rootEntry : offset + parent, snapshot.IsDirectory(i));
-                }
-            }
-            var view = new CatalogView(builder.Build(), _roots.Select(r => r.Config).ToArray(), rootEntryIds);
-            Volatile.Write(ref _view, view);
-            _builtVersion = version;
-            Volatile.Write(ref _lastRebuildMs, watch.Elapsed.TotalMilliseconds);
+            configs[r] = _roots[r].Config;
+            indexes[r] = _roots[r].Index ?? _roots[r].Nothing;
         }
+        Volatile.Write(ref _view, new CatalogView(configs, indexes));
     }
 }

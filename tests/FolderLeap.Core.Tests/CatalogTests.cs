@@ -30,7 +30,7 @@ public static class CatalogTests
     static List<string> Search(Catalog catalog, string query)
     {
         var view = catalog.Current;
-        return view.Index.Search(query, 50).Select(h => view.DisplayPathOf(h.Id, "/", includeRootLabel: true)).ToList();
+        return view.Search(query, 50).Select(h => view.DisplayPathOf(h.Id, "/", includeRootLabel: true)).ToList();
     }
 
     static RootStatus Status(Catalog catalog, string id) => catalog.GetStatuses().Single(s => s.Id == id);
@@ -70,18 +70,18 @@ public static class CatalogTests
             Check.Sequence(["Progetti/Rossi/Contratti"], Search(catalog, "progetti rossi contratti"));
 
             var view = catalog.Current;
-            var hit = view.Index.Search("nota credito", 5)[0];
+            var hit = view.Search("nota credito", 5)[0];
             string full = view.FullPathOf(hit.Id);
             Check.Equal(world.Temp.PathOf("clienti/Rossi/Fatture/2024/Nota credito.pdf"), full);
             Check.True(File.Exists(full), "the path exists on disk");
             Check.Equal("clienti", view.RootOf(hit.Id).Id);
             Check.Equal("Rossi > Fatture > 2024 > Nota credito.pdf", view.DisplayPathOf(hit.Id, " > ", includeRootLabel: false));
 
-            int progetti = view.Index.Search("progetti", 5)[0].Id;
+            int progetti = view.Search("progetti", 5)[0].Id;
             Check.True(view.IsRoot(progetti), "root entry");
             Check.Equal(world.Progetti.Path, view.FullPathOf(progetti));
             Check.Equal("Progetti", view.DisplayPathOf(progetti, " > ", includeRootLabel: false), "a root shows its label anyway");
-            Check.Equal("progetti", view.RootOf(view.Index.Count - 1).Id);
+            Check.Equal(view.EntryCount, 2 + Status(catalog, "clienti").EntryCount + Status(catalog, "progetti").EntryCount, "every entry and the two roots");
             Check.Equal(2, view.RootCount);
 
             var status = Status(catalog, "clienti");
@@ -304,7 +304,7 @@ public static class CatalogTests
             Check.Throws<ArgumentException>(() => new Catalog([Root("a", label: "")], world.Data, filter), "no label");
             Check.Throws<ArgumentException>(() => new Catalog([Root("a", path: "")], world.Data, filter), "no path");
             Check.Throws<ArgumentException>(() => world.NewCatalog().Scan("nope"), "unknown root");
-            Check.Equal(0, new Catalog([], world.Data, filter).Current.Index.Count, "no roots at all is fine");
+            Check.Equal(0, new Catalog([], world.Data, filter).Current.EntryCount, "no roots at all is fine");
         });
 
         runner.Test("a cancelled scan changes nothing", () =>

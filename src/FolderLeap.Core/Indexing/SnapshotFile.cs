@@ -23,39 +23,73 @@ public static class SnapshotFile
     /// Writes to a temporary file in the same folder and then replaces the target, so a crash
     /// never leaves a half-written index in place of a good one.
     /// </summary>
-    public static void Save(string path, RootSnapshot snapshot)
+    /// <returns>The SHA-256 that ends the file: it identifies this exact content.</returns>
+    public static byte[] Save(string path, RootSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(snapshot);
-        string temp = path + ".tmp";
-        using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
-        using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+        return Save(path, snapshot.RootPath, snapshot.ScannedAtUtc, snapshot.Count, writer =>
         {
-            var writer = new HashingWriter(file, hash);
-            writer.Write(Magic);
-            writer.WriteInt32(Version);
-            writer.WriteInt64(snapshot.ScannedAtUtc.Ticks);
-            writer.WriteString(snapshot.RootPath);
-            writer.WriteInt32(snapshot.Count);
             for (int i = 0; i < snapshot.Count; i++)
             {
                 writer.WriteInt32(snapshot.GetParent(i));
                 writer.WriteByte(snapshot.IsDirectory(i) ? (byte)1 : (byte)0);
                 writer.WriteString(snapshot.GetName(i));
             }
+        });
+    }
+
+    /// <summary>
+    /// Writes the content of an index in the same format, straight from its compact form. The file is the
+    /// one <see cref="Save(string, RootSnapshot)"/> writes for <see cref="ArchiveIndex.ToSnapshot"/>.
+    /// </summary>
+    public static byte[] Save(string path, string rootPath, DateTime scannedAtUtc, ArchiveIndex index)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(rootPath);
+        ArgumentNullException.ThrowIfNull(index);
+        return Save(path, rootPath, scannedAtUtc, index.Count, writer =>
+            index.ForEachEntry((parent, isDirectory, name) =>
+            {
+                writer.WriteInt32(parent);
+                writer.WriteByte(isDirectory ? (byte)1 : (byte)0);
+                writer.WriteChars(name);
+            }));
+    }
+
+    static byte[] Save(string path, string rootPath, DateTime scannedAtUtc, int count, Action<HashingWriter> entries)
+    {
+        string temp = path + ".tmp";
+        byte[] digest;
+        using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
+        using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+        {
+            var writer = new HashingWriter(file, hash);
+            writer.Write(Magic);
+            writer.WriteInt32(Version);
+            writer.WriteInt64(scannedAtUtc.Ticks);
+            writer.WriteString(rootPath);
+            writer.WriteInt32(count);
+            entries(writer);
             writer.Flush();
-            file.Write(hash.GetHashAndReset());
+            digest = hash.GetHashAndReset();
+            file.Write(digest);
             file.Flush(flushToDisk: true);
         }
         File.Move(temp, path, overwrite: true);
+        return digest;
     }
 
     /// <summary>
     /// Loads a snapshot. Returns null, never throws, when the file is missing, damaged, of another
     /// version, or was written for a different root path: the caller simply scans again.
     /// </summary>
-    public static RootSnapshot? TryLoad(string path, string expectedRootPath)
+    public static RootSnapshot? TryLoad(string path, string expectedRootPath) => TryLoad(path, expectedRootPath, out _);
+
+    /// <param name="fileHash">The SHA-256 that ends the file.</param>
+    public static RootSnapshot? TryLoad(string path, string expectedRootPath, out byte[]? fileHash)
     {
+        fileHash = null;
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(expectedRootPath);
         try
@@ -88,7 +122,9 @@ public static class SnapshotFile
                 names[i] = reader.ReadString();
             }
             if (reader.Remaining != 0) return null;
-            return new RootSnapshot(rootPath, new DateTime(ticks, DateTimeKind.Utc), names, parents, isDir);
+            var snapshot = new RootSnapshot(rootPath, new DateTime(ticks, DateTimeKind.Utc), names, parents, isDir);
+            fileHash = computed.ToArray();
+            return snapshot;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
                                       or InvalidDataException or NotSupportedException)
@@ -130,15 +166,17 @@ public static class SnapshotFile
             Write(bytes);
         }
 
-        public void WriteString(string value)
+        public void WriteString(string value) => WriteChars(value);
+
+        public void WriteChars(ReadOnlySpan<char> value)
         {
             WriteInt32(value.Length);
             if (BitConverter.IsLittleEndian)
             {
-                Write(MemoryMarshal.AsBytes(value.AsSpan()));
+                Write(MemoryMarshal.AsBytes(value));
                 return;
             }
-            Write(Encoding.Unicode.GetBytes(value));
+            Write(Encoding.Unicode.GetBytes(value.ToString()));
         }
 
         public void Flush()

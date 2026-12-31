@@ -13,7 +13,7 @@ namespace FolderLeap.Core;
 /// </summary>
 public sealed class FolderTree
 {
-    const byte DirFlag = 1, LinkFlag = 2, PendingFlag = 4, CarriedFlag = 8, DeadFlag = 16, SkippedFlag = 32;
+    const byte DirFlag = 1, LinkFlag = 2, PendingFlag = 4, CarriedFlag = 8, DeadFlag = 16, SkippedFlag = 32, UnloadedFlag = 64;
 
     /// <summary>The order of entries inside a folder. A total order: only identical names compare equal.</summary>
     public static readonly Comparison<DirectoryItem> ByName = static (a, b) => CompareNames(a.Name, b.Name);
@@ -23,6 +23,13 @@ public sealed class FolderTree
     readonly List<byte> _flags = [DirFlag | PendingFlag];
     readonly List<int[]?> _children = [null];
     int _live;
+
+    // Only for a tree laid over an index (OverIndex): the folders of the index become nodes when they
+    // are needed, and until then they cost nothing.
+    ArchiveIndex? _index;
+    List<int>? _origin;                     // per node: its folder number in the index, or -1
+    Dictionary<int, int>? _nodeOfFolder;    // folder number in the index -> node
+    Dictionary<int, int>? _changed;         // folders whose content was replaced and is now different, with the change in the count
 
     public const byte UnreadPending = 1, UnreadSkipped = 2;
 
@@ -50,15 +57,82 @@ public sealed class FolderTree
     public bool IsSkipped(int node) => (_flags[node] & SkippedFlag) != 0;
 
     /// <summary>An entry that was removed from the tree; its number is never used again.</summary>
-    public bool IsDead(int node) => (_flags[node] & DeadFlag) != 0;
+    public bool IsDead(int node)
+    {
+        if ((_flags[node] & DeadFlag) != 0) return true;
+        if (_index is null) return false;
+        // Over an index a folder can be removed while the folders below it were never made into nodes of its list.
+        for (int p = _parents[node]; p >= 0; p = _parents[p])
+            if ((_flags[p] & DeadFlag) != 0) return true;
+        return false;
+    }
 
     public int ParentOf(int node) => _parents[node];
 
     public string NameOf(int node) => _names[node];
 
-    public int ChildCount(int node) => _children[node]?.Length ?? 0;
+    public int ChildCount(int node)
+    {
+        Load(node);
+        return _children[node]?.Length ?? 0;
+    }
 
-    public ReadOnlySpan<int> ChildrenOf(int node) => _children[node];
+    public ReadOnlySpan<int> ChildrenOf(int node)
+    {
+        Load(node);
+        return _children[node];
+    }
+
+    /// <summary>True when something is known inside the folder. Unlike <see cref="ChildCount"/> it never loads anything.</summary>
+    public bool HasContent(int node) => (_flags[node] & UnloadedFlag) != 0 || _children[node] is { Length: > 0 };
+
+    /// <summary>
+    /// A tree that shows the content of an index without copying it: a folder is read from the index only
+    /// when it is looked at. Reading folders again into such a tree costs what those folders contain, not
+    /// what the archive contains; <see cref="TakeChanges"/> then tells what to change in the index.
+    /// </summary>
+    public static FolderTree OverIndex(ArchiveIndex index)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        var tree = new FolderTree { _index = index, _origin = [ArchiveIndex.RootFolder], _nodeOfFolder = [], _changed = [] };
+        tree._nodeOfFolder[ArchiveIndex.RootFolder] = Root;
+        tree._flags[Root] = (byte)(DirFlag | (index.HasChildren(ArchiveIndex.RootFolder) ? UnloadedFlag : 0));
+        tree._live = index.Count;
+        return tree;
+    }
+
+    int AddNode(string name, int parent, byte flags, int origin)
+    {
+        int id = _names.Count;
+        _names.Add(name);
+        _parents.Add(parent);
+        _flags.Add(flags);
+        _children.Add(null);
+        _origin?.Add(origin);
+        return id;
+    }
+
+    /// <summary>The node of a folder of the index, made now if it was not there.</summary>
+    int NodeOfFolder(int folder, string name, int parent)
+    {
+        if (_nodeOfFolder!.TryGetValue(folder, out int node)) return node;
+        node = AddNode(name, parent, (byte)(DirFlag | (_index!.HasChildren(folder) ? UnloadedFlag : 0)), folder);
+        _nodeOfFolder[folder] = node;
+        return node;
+    }
+
+    /// <summary>Brings in from the index what a folder contains, the first time it is needed.</summary>
+    void Load(int node)
+    {
+        if ((_flags[node] & UnloadedFlag) == 0) return;
+        _flags[node] &= unchecked((byte)~UnloadedFlag);
+        var items = new List<IndexChild>();
+        _index!.ListChildren(_origin![node], items);
+        var ids = new int[items.Count];
+        for (int i = 0; i < ids.Length; i++)
+            ids[i] = items[i].IsDirectory ? NodeOfFolder(items[i].Folder, items[i].Name, node) : AddNode(items[i].Name, node, 0, -1);
+        _children[node] = ids.Length == 0 ? null : ids;
+    }
 
     /// <summary>Levels below the root: 0 for the root, 1 for what is directly inside it.</summary>
     public int DepthOf(int node)
@@ -66,6 +140,15 @@ public sealed class FolderTree
         int depth = 0;
         for (int p = _parents[node]; p >= 0; p = _parents[p]) depth++;
         return depth;
+    }
+
+    /// <summary>Names from the root down to the node; empty for the root.</summary>
+    public List<string> PathNames(int node)
+    {
+        var parts = new List<string>();
+        for (int e = node; e > Root; e = _parents[e]) parts.Add(_names[e]);
+        parts.Reverse();
+        return parts;
     }
 
     public string FullPath(string rootPath, int node)
@@ -88,6 +171,14 @@ public sealed class FolderTree
         foreach (var name in names)
         {
             int next = -1;
+            if ((_flags[current] & UnloadedFlag) != 0)
+            {
+                // Ask the index for this one folder: the others inside are not needed.
+                int folder = _index!.FindChildFolder(_origin![current], name);
+                if (folder < 0) break;
+                current = NodeOfFolder(folder, _index.NameOfFolder(folder), current);
+                continue;
+            }
             var children = _children[current];
             if (children is null) break;
             foreach (int child in children)
@@ -112,6 +203,7 @@ public sealed class FolderTree
     public (int Added, int Removed) SetChildren(int folder, List<DirectoryItem> sortedItems, List<int>? toWalk = null)
     {
         if (!IsDirectory(folder) || IsDead(folder)) throw new ArgumentException("Not a folder of this tree.", nameof(folder));
+        Load(folder);
         var old = _children[folder] ?? [];
         var result = sortedItems.Count == 0 ? null : new int[sortedItems.Count];
         int added = 0, removed = 0, o = 0;
@@ -138,11 +230,7 @@ public sealed class FolderTree
                 removed += Remove(kept);        // a file became a folder or the other way round
             }
             bool walk = item.IsDirectory && !item.IsLink;
-            int id = _names.Count;
-            _names.Add(item.Name);
-            _parents.Add(folder);
-            _flags.Add((byte)((item.IsDirectory ? DirFlag : 0) | (item.IsLink ? LinkFlag : 0) | (walk ? PendingFlag : 0)));
-            _children.Add(null);
+            int id = AddNode(item.Name, folder, (byte)((item.IsDirectory ? DirFlag : 0) | (item.IsLink ? LinkFlag : 0) | (walk ? PendingFlag : 0)), -1);
             _live++;
             added++;
             result![n] = id;
@@ -151,6 +239,7 @@ public sealed class FolderTree
         while (o < old.Length) removed += Remove(old[o++]);
         _children[folder] = result;
         _flags[folder] &= unchecked((byte)~(PendingFlag | CarriedFlag | SkippedFlag));
+        if (added + removed > 0 && _changed is not null) _changed[folder] = _changed.GetValueOrDefault(folder) + added - removed;
         return (added, removed);
     }
 
@@ -176,32 +265,29 @@ public sealed class FolderTree
     /// Copies what an older index had inside the folder with the same path. Returns false when that
     /// index does not know the folder. The copied folders are not read again by this walk.
     /// </summary>
-    public bool CarryOver(int folder, RootSnapshot previous)
+    public bool CarryOver(int folder, ArchiveIndex previous)
     {
         ArgumentNullException.ThrowIfNull(previous);
         var path = new List<string>();
         for (int e = folder; e > Root; e = _parents[e]) path.Add(_names[e]);
         path.Reverse();
-        int oldId = previous.Find(path);
-        if (oldId == -2 || (oldId >= 0 && !previous.IsDirectory(oldId))) return false;
+        int oldFolder = previous.FindFolder(path);
+        if (oldFolder < 0) return false;
 
-        var pending = new Stack<(int OldId, int NewId)>();
-        pending.Push((oldId, folder));
+        var pending = new Stack<(int OldFolder, int NewId)>();
+        pending.Push((oldFolder, folder));
         var ids = new List<int>();
+        var items = new List<IndexChild>();
         while (pending.TryPop(out var pair))
         {
             ids.Clear();
-            foreach (int child in previous.Children(pair.OldId))
+            previous.ListChildren(pair.OldFolder, items);
+            foreach (var item in items)
             {
-                int id = _names.Count;
-                bool dir = previous.IsDirectory(child);
-                _names.Add(previous.GetName(child));
-                _parents.Add(pair.NewId);
-                _flags.Add(dir ? (byte)(DirFlag | CarriedFlag) : (byte)0);
-                _children.Add(null);
+                int id = AddNode(item.Name, pair.NewId, item.IsDirectory ? (byte)(DirFlag | CarriedFlag) : (byte)0, -1);
                 _live++;
                 ids.Add(id);
-                if (dir) pending.Push((child, id));
+                if (item.IsDirectory) pending.Push((item.Folder, id));
             }
             _children[pair.NewId] = ids.Count == 0 ? null : ids.ToArray();
         }
@@ -323,6 +409,48 @@ public sealed class FolderTree
         return tree;
     }
 
+    /// <summary>
+    /// For a tree over an index: the folders whose content is now different, as changes for
+    /// <see cref="ArchiveIndex.Apply"/>. A new folder is described inside the folder that contains it.
+    /// </summary>
+    public List<FolderChange> TakeChanges()
+    {
+        if (_index is null) throw new InvalidOperationException("Only for a tree over an index.");
+        var changes = new List<FolderChange>();
+        long listed = 0;
+        foreach (int node in _changed!.Keys)
+        {
+            if (_origin![node] < 0 || IsDead(node)) continue;
+            changes.Add(new FolderChange(_origin[node], ItemsOf(node, ref listed)));
+        }
+        _changed.Clear();
+        return changes;
+    }
+
+    /// <summary>What a folder that is new to the index contains, at every depth. <paramref name="listed"/> grows by the entries listed.</summary>
+    public List<ChangeItem>? ItemsBelow(int node, ref long listed) => _children[node] is null ? null : ItemsOf(node, ref listed);
+
+    List<ChangeItem> ItemsOf(int node, ref long listed)
+    {
+        var children = _children[node] ?? [];
+        var items = new List<ChangeItem>(children.Length);
+        listed += children.Length;
+        foreach (int child in children)
+        {
+            if (!IsDirectory(child)) items.Add(new ChangeItem(_names[child], false));
+            else if (_origin is not null && _origin[child] >= 0) items.Add(new ChangeItem(_names[child], true) { KeptFolder = _origin[child] });
+            else items.Add(new ChangeItem(_names[child], true) { Children = ItemsBelow(child, ref listed) });
+        }
+        return items;
+    }
+
+    bool IsBelow(int node, int ancestor)
+    {
+        for (int p = _parents[node]; p >= 0; p = _parents[p])
+            if (p == ancestor) return true;
+        return false;
+    }
+
     /// <summary>Detaches an entry and everything below it. Returns how many entries went away.</summary>
     int Remove(int node)
     {
@@ -333,6 +461,15 @@ public sealed class FolderTree
         {
             removed++;
             _flags[current] |= DeadFlag;
+            if ((_flags[current] & UnloadedFlag) != 0)
+            {
+                // Never looked at: the index knows how much is below it. Folders further down that were
+                // read on their own in the meantime have changed that number.
+                removed += _index!.CountBelow(_origin![current]);
+                foreach (var (changed, difference) in _changed!)
+                    if (changed != current && IsBelow(changed, current)) removed += difference;
+                continue;
+            }
             var children = _children[current];
             if (children is null) continue;
             foreach (int child in children) stack.Push(child);

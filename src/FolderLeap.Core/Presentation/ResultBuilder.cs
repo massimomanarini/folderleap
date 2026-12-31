@@ -13,14 +13,14 @@ public static class ResultBuilder
     public static ResultList Search(CatalogView view, string query, int max, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(view);
-        var result = view.Index.SearchWithCorrection(query, max, default, ct);
+        var result = view.SearchWithCorrection(query, max, null, ct);
         bool showRoot = view.RootCount > 1;
         var items = new List<ResultItem>(result.Hits.Count);
         foreach (var hit in result.Hits)
             items.Add(new ResultItem(
-                view.Index.GetName(hit.Id),
+                view.GetName(hit.Id),
                 view.FullPathOf(hit.Id),
-                view.Index.IsDirectory(hit.Id),
+                view.IsDirectory(hit.Id),
                 view.DisplayPartsOf(hit.Id, showRoot)));
         return new ResultList(items, result.CorrectedQuery);
     }

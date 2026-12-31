@@ -128,6 +128,7 @@ internal sealed class TopHits(int limit)
         var result = new List<Candidate>(_queue.Count);
         while (_queue.TryDequeue(out var candidate, out _)) result.Add(candidate);
         result.Reverse();
+        _lowest = long.MinValue;
         return result;
     }
 }

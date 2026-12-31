@@ -47,6 +47,12 @@ public sealed class RootConfig
     /// <summary>Time of the daily check as "HH:mm", local time. Used only when <see cref="Update"/> is "daily".</summary>
     public string UpdateTime { get; set; } = DefaultUpdateTime;
 
+    /// <summary>
+    /// Folders of this archive that are left out, as paths below the archive folder ("Windows\Temp").
+    /// Each part of a path may use * and ?.
+    /// </summary>
+    public List<string> ExcludeFolders { get; set; } = [];
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Other { get; set; }
 
@@ -126,6 +132,8 @@ public sealed class AppConfig
             root.Path ??= "";
             root.Update ??= "automatic";
             root.UpdateTime ??= RootConfig.DefaultUpdateTime;
+            root.ExcludeFolders ??= [];
+            root.ExcludeFolders.RemoveAll(string.IsNullOrWhiteSpace);
         }
         return config;
     }

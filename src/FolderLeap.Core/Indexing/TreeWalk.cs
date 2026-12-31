@@ -82,7 +82,7 @@ public sealed class TreeWalk
     readonly NameFilter _filter;
     readonly string _rootPath;
     readonly FolderTree _tree;
-    readonly RootSnapshot? _carryFrom;
+    readonly ArchiveIndex? _carryFrom;
     readonly WalkOptions _options;
     readonly BlockedReaders _blocked;
     readonly bool _update;
@@ -111,7 +111,7 @@ public sealed class TreeWalk
     /// empty is not believed.
     /// </param>
     public TreeWalk(IDirectoryLister lister, NameFilter filter, string rootPath, FolderTree tree,
-        RootSnapshot? carryFrom = null, WalkOptions? options = null, BlockedReaders? blocked = null, bool update = false)
+        ArchiveIndex? carryFrom = null, WalkOptions? options = null, BlockedReaders? blocked = null, bool update = false)
     {
         ArgumentNullException.ThrowIfNull(lister);
         ArgumentNullException.ThrowIfNull(filter);
@@ -280,12 +280,14 @@ public sealed class TreeWalk
             {
                 int folder;
                 string path;
+                List<string>? rules;
                 lock (_gate)
                 {
                     if (epoch != _epoch) return;
                     if (_ct.IsCancellationRequested) { Finish(WalkEnd.Cancelled); return; }
                     if (!TryNext(out folder)) { Finish(WalkEnd.Completed); return; }
                     path = _tree.FullPath(_rootPath, folder);
+                    rules = _filter.HasFolders ? _filter.RulesInside(_tree.PathNames(folder)) : null;
                     _current = folder;
                 }
                 Beat();
@@ -297,7 +299,7 @@ public sealed class TreeWalk
                     foreach (var item in _lister.List(path))
                     {
                         Beat();     // at every entry: a folder that delivers slowly, one entry at a time, is not blocked
-                        if (!_filter.IsExcluded(item.Name)) items.Add(item);
+                        if (!_filter.IsExcluded(item.Name) && !NameFilter.Matches(rules, item.Name)) items.Add(item);
                     }
                     Beat();
                     items.Sort(FolderTree.ByName);
@@ -402,7 +404,7 @@ public sealed class TreeWalk
                 if (_extraFolders <= 0) break;
                 if (!_tree.IsDirectory(child) || !_queued.Add(child)) continue;
                 // A folder known to be empty may be a link, which is never entered: skip it unless it is new.
-                if (_tree.ChildCount(child) == 0 && !_tree.IsPending(child)) { _queued.Remove(child); continue; }
+                if (!_tree.HasContent(child) && !_tree.IsPending(child)) { _queued.Remove(child); continue; }
                 _queue.Enqueue(child);
                 _extraFolders--;
             }

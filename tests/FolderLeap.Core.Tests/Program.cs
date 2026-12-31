@@ -18,4 +18,5 @@ DialogTests.RegisterAddressBar(runner);
 CatalogTests.Register(runner);
 IndexingTests.Register(runner);
 UpdateTests.Register(runner);
+LiveIndexTests.Register(runner);
 return runner.Finish();

@@ -44,16 +44,14 @@ public static class IndexingTests
     static List<string> Search(Catalog catalog, string query)
     {
         var view = catalog.Current;
-        return view.Index.Search(query, 50).Select(h => view.DisplayPathOf(h.Id, "/", includeRootLabel: false)).ToList();
+        return view.Search(query, 50).Select(h => view.DisplayPathOf(h.Id, "/", includeRootLabel: false)).ToList();
     }
 
     static List<string> Indexed(Catalog catalog)
     {
-        var view = catalog.Current;
-        var paths = new List<string>();
-        for (int id = 1; id < view.Index.Count; id++)
-            paths.Add(view.Index.RelativePathOf(id, '/') + (view.Index.IsDirectory(id) ? "/" : ""));
-        return paths;
+        // The whole content of the index, in its own order: the one a complete scan gives.
+        var snapshot = catalog.ToSnapshot(catalog.RootIds[0]);
+        return snapshot is null ? [] : MemoryArchive.Paths(snapshot);
     }
 
     static RootStatus Status(Catalog catalog) => catalog.GetStatuses()[0];
@@ -511,7 +509,13 @@ public static class IndexingTests
             Check.Sequence(saved, File.ReadAllBytes(catalog.IndexFilePath("segreto")), "the file is not rewritten at every update");
             Check.True(catalog.SaveIfDue("segreto"), "not yet time to save");
             catalog.Flush();
-            Check.True(SnapshotFile.TryLoad(catalog.IndexFilePath("segreto"), world.Archive.Root)!.ContentEquals(Scan(world.Archive)), "saved when the program ends");
+            Check.Sequence(saved, File.ReadAllBytes(catalog.IndexFilePath("segreto")), "saving what changed does not write the large file again");
+            Check.True(File.Exists(catalog.ChangesFilePath("segreto")), "what changed is in its own small file");
+            Check.True(new FileInfo(catalog.ChangesFilePath("segreto")).Length < 400, "which holds the changed folder, not the archive");
+            var restarted = world.NewCatalog();
+            restarted.LoadSaved();
+            Check.True(restarted.ToSnapshot("segreto")!.ContentEquals(Scan(world.Archive)), "saved when the program ends");
+            Check.Sequence(world.Archive.ExpectedOrder(), Indexed(restarted), "and read back in the order of a complete scan");
             Check.Equal(ScanOutcome.Unchanged, catalog.Scan("segreto"), "a complete scan finds nothing to change");
 
             Check.Equal(UpdateOutcome.Unchanged, catalog.UpdateFolders("segreto", [world.Archive.PathOf("Rossi")]));
@@ -705,13 +709,12 @@ public static class IndexingTests
             Check.Sequence(world.Archive.ExpectedOrder(), Indexed(catalog));
         });
 
-        runner.Test("rebuilding the index does not make the status wait", () =>
+        runner.Test("a scan of a few thousand entries counts them all", () =>
         {
             using var world = new World();
             world.Archive.Randomize(new Random(2), 3000);
             var catalog = world.NewCatalog();
             catalog.Scan("segreto");
-            Check.True(catalog.LastRebuildTime > TimeSpan.Zero, "the cost of a rebuild is measured");
             Check.Equal(world.Archive.AllPaths().Count, Status(catalog).EntryCount);
         });
     }

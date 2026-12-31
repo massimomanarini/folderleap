@@ -26,7 +26,9 @@ public sealed record ConfigChanges(bool RestartIndexing, bool ScheduleChanged, I
         {
             var old = before.Roots.FirstOrDefault(r => r.Id == root.Id);
             if (old is null || !string.Equals(old.Path, root.Path, StringComparison.Ordinal)) continue;
-            if (before.ExcludeNames.SequenceEqual(after.ExcludeNames, StringComparer.Ordinal)) unchanged.Add(root.Id);
+            bool sameFolders = old.ExcludeFolders.SequenceEqual(root.ExcludeFolders, StringComparer.Ordinal);
+            if (!sameFolders) sameRules = false;
+            if (sameFolders && before.ExcludeNames.SequenceEqual(after.ExcludeNames, StringComparer.Ordinal)) unchanged.Add(root.Id);
             if (old.Mode != root.Mode || old.DailyTime != root.DailyTime) schedule = true;
         }
         for (int i = 0; sameList && i < after.Roots.Count; i++)
