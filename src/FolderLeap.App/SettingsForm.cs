@@ -3,12 +3,14 @@ using FolderLeap.Core;
 namespace FolderLeap.App;
 
 /// <summary>
-/// Archives, shortcut, language and autostart, plus an About page. It edits a copy of the configuration;
+/// Archives with their update mode, shortcut, language and autostart, a Diagnostics page and an About page.
+/// It edits a copy of the configuration;
 /// <see cref="Result"/> is valid only after the dialog returned OK.
 /// </summary>
 internal sealed class SettingsForm : Form
 {
     static readonly string[] LanguageCodes = ["auto", "it", "en"];
+    static readonly UpdateMode[] Modes = [UpdateMode.Automatic, UpdateMode.Frequent, UpdateMode.Daily, UpdateMode.Manual];
 
     readonly AppConfig _working;
     readonly ListBox _roots = new();
@@ -17,10 +19,27 @@ internal sealed class SettingsForm : Form
     readonly ComboBox _language = new();
     readonly CheckBox _autostart = new();
     readonly Button _remove = new();
+    readonly ComboBox _mode = new();
+    readonly Label _at = new();
+    readonly DateTimePicker _time = new();
+    readonly Label _modeHelp = new();
+    readonly Label _freshness = new();
+    readonly TextBox _diagnostics = new();
+    readonly Label _diagnosticsNote = new();
+    readonly System.Windows.Forms.Timer _clock = new() { Interval = 2000 };
+    readonly AppConfig _current;
+    readonly Func<List<RootStatus>> _statuses;
+    readonly Func<bool, string> _report;
     bool _updating;
 
-    public SettingsForm(AppConfig current, bool autostart)
+    /// <param name="statuses">The state of the archives in use now, for the line under the update mode.</param>
+    /// <param name="report">The diagnostics text: with the names of the archives for the screen, without for copying.</param>
+    /// <param name="refresh">Scans every archive now.</param>
+    public SettingsForm(AppConfig current, bool autostart, Func<List<RootStatus>> statuses, Func<bool, string> report, Action refresh)
     {
+        _current = current;
+        _statuses = statuses;
+        _report = report;
         _working = AppConfig.Parse(current.ToJson());      // a deep copy, unknown settings included
 
         Text = UiText.Get("Settings.Title");
@@ -33,7 +52,7 @@ internal sealed class SettingsForm : Form
         MinimizeBox = false;
         ShowInTaskbar = true;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(660, 580);
+        ClientSize = new Size(680, 680);
         Padding = new Padding(12);
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
@@ -57,6 +76,35 @@ internal sealed class SettingsForm : Form
         _name.TextChanged += (_, _) => OnNameEdited();
         _hotkey.Dock = DockStyle.Fill;
         _hotkey.Text = _working.Hotkey;
+
+        // How the selected archive is kept up to date: one list, already on Automatic, and one line that says what the choice does.
+        _mode.DropDownStyle = ComboBoxStyle.DropDownList;
+        _mode.Width = 240;
+        foreach (var mode in Modes) _mode.Items.Add(StatusText.ModeName(mode));
+        _mode.SelectedIndexChanged += (_, _) => OnModeEdited();
+        _at.Text = UiText.Get("Settings.UpdateTime");
+        _at.AutoSize = true;
+        _at.Margin = new Padding(8, 7, 3, 0);
+        _time.Format = DateTimePickerFormat.Custom;
+        _time.CustomFormat = "HH:mm";
+        _time.ShowUpDown = true;
+        _time.Width = 90;
+        _time.ValueChanged += (_, _) => OnModeEdited();
+        var updateRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
+        var updateCaption = Caption("Settings.Update");
+        updateCaption.Margin = new Padding(3, 7, 3, 0);
+        updateRow.Controls.Add(updateCaption);
+        updateRow.Controls.Add(_mode);
+        updateRow.Controls.Add(_at);
+        updateRow.Controls.Add(_time);
+        foreach (var label in new[] { _modeHelp, _freshness })
+        {
+            label.AutoSize = true;
+            label.UseMnemonic = false;
+            label.MaximumSize = new Size(620, 0);       // wraps instead of running out of the window
+            label.Margin = new Padding(3, 2, 3, 2);
+        }
+        _modeHelp.ForeColor = SystemColors.GrayText;
 
         _language.Dock = DockStyle.Fill;
         _language.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -90,6 +138,9 @@ internal sealed class SettingsForm : Form
         AddRow(layout, rootButtons, SizeType.AutoSize);
         AddRow(layout, Caption("Settings.Name"), SizeType.AutoSize);
         AddRow(layout, _name, SizeType.AutoSize);
+        AddRow(layout, updateRow, SizeType.AutoSize);
+        AddRow(layout, _modeHelp, SizeType.AutoSize);
+        AddRow(layout, _freshness, SizeType.AutoSize);
         AddRow(layout, Caption("Settings.Hotkey"), SizeType.AutoSize);
         AddRow(layout, _hotkey, SizeType.AutoSize);
         AddRow(layout, Caption("Settings.Language"), SizeType.AutoSize);
@@ -99,11 +150,17 @@ internal sealed class SettingsForm : Form
 
         var general = new TabPage(UiText.Get("Settings.Tab.General")) { Padding = new Padding(10), UseVisualStyleBackColor = true };
         general.Controls.Add(layout);
+        var diagnostics = new TabPage(UiText.Get("Settings.Tab.Diagnostics")) { Padding = new Padding(10), UseVisualStyleBackColor = true };
+        diagnostics.Controls.Add(BuildDiagnosticsPage(refresh));
         var about = new TabPage(UiText.Get("Settings.Tab.About")) { Padding = new Padding(10), UseVisualStyleBackColor = true };
         about.Controls.Add(BuildAboutPage());
         var tabs = new TabControl { Dock = DockStyle.Fill };
         tabs.TabPages.Add(general);
+        tabs.TabPages.Add(diagnostics);
         tabs.TabPages.Add(about);
+        tabs.SelectedIndexChanged += (_, _) => { if (tabs.SelectedTab == diagnostics) ShowDiagnostics(); };
+        _clock.Tick += (_, _) => ShowFreshness();
+        _clock.Start();
 
         // The tabs take the space; OK and Cancel stay below them, whichever tab is shown.
         var frame = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
@@ -119,6 +176,88 @@ internal sealed class SettingsForm : Form
     public AppConfig Result => _working;
 
     public bool Autostart => _autostart.Checked;
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _clock.Dispose();
+        base.Dispose(disposing);
+    }
+
+    /// <summary>
+    /// What the program is doing with each archive, as text, and a button that copies it without any name
+    /// of archive, folder or file. The text itself is built in Core (<see cref="DiagnosticsReport"/>).
+    /// </summary>
+    Control BuildDiagnosticsPage(Action refresh)
+    {
+        var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
+        page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        var intro = Plain(UiText.Get("Diag.Intro"));
+        intro.MaximumSize = new Size(620, 0);
+
+        _diagnostics.Multiline = true;
+        _diagnostics.ReadOnly = true;
+        _diagnostics.WordWrap = false;
+        _diagnostics.ScrollBars = ScrollBars.Both;
+        _diagnostics.Dock = DockStyle.Fill;
+        _diagnostics.Font = new Font("Consolas", 9F);
+        _diagnostics.BackColor = SystemColors.Window;
+
+        var copy = new Button { Text = UiText.Get("Diag.Copy"), AutoSize = true };
+        copy.Click += (_, _) =>
+        {
+            // Built again without the names of the archives: what is copied can be sent as it is.
+            bool copied = Shell.CopyText(_report(false));
+            _diagnosticsNote.Text = UiText.Get(copied ? "Diag.Copied" : "Error.Clipboard");
+            ShowDiagnostics();
+        };
+        var update = new Button { Text = UiText.Get("Diag.Refresh"), AutoSize = true };
+        update.Click += (_, _) =>
+        {
+            refresh();
+            _diagnosticsNote.Text = "";
+            ShowDiagnostics();
+        };
+        _diagnosticsNote.AutoSize = true;
+        _diagnosticsNote.UseMnemonic = false;
+        _diagnosticsNote.Margin = new Padding(8, 7, 3, 0);
+        var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
+        buttons.Controls.Add(copy);
+        buttons.Controls.Add(update);
+        buttons.Controls.Add(_diagnosticsNote);
+
+        AddRow(page, intro, SizeType.AutoSize);
+        AddRow(page, _diagnostics, SizeType.Percent);
+        AddRow(page, buttons, SizeType.AutoSize);
+        return page;
+    }
+
+    void ShowDiagnostics()
+    {
+        try
+        {
+            _diagnostics.Text = _report(true);
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException)
+        {
+            _diagnostics.Text = e.GetType().Name;
+        }
+    }
+
+    /// <summary>The line under the update mode: how fresh the selected archive is and when it is checked next.</summary>
+    void ShowFreshness()
+    {
+        int index = _roots.SelectedIndex;
+        string text = "";
+        if (index >= 0 && index < _working.Roots.Count)
+        {
+            var root = _working.Roots[index];
+            // Only for an archive that is in use now with the same folder: a new one has no state yet.
+            bool inUse = _current.Roots.Any(r => r.Id == root.Id && string.Equals(r.Path, root.Path, StringComparison.Ordinal));
+            var status = inUse ? _statuses().FirstOrDefault(s => s.Id == root.Id) : null;
+            text = status is null ? UiText.Get("Fresh.New") : StatusText.Freshness(status, DateTime.UtcNow);
+        }
+        if (_freshness.Text != text) _freshness.Text = text;
+    }
 
     /// <summary>Who made the program and where to find it. All values come from <see cref="AppInfo"/>.</summary>
     Control BuildAboutPage()
@@ -224,9 +363,33 @@ internal sealed class SettingsForm : Form
         bool any = index >= 0 && index < _working.Roots.Count;
         _updating = true;
         _name.Text = any ? _working.Roots[index].Label : "";
+        var mode = any ? _working.Roots[index].Mode : UpdateMode.Automatic;
+        _mode.SelectedIndex = Array.IndexOf(Modes, mode);
+        var time = any ? _working.Roots[index].DailyTime : new TimeOnly(13, 0);
+        _time.Value = DateTime.Today.AddHours(time.Hour).AddMinutes(time.Minute);
         _updating = false;
         _name.Enabled = any;
         _remove.Enabled = any;
+        _mode.Enabled = any;
+        ShowMode(mode, any);
+        ShowFreshness();
+    }
+
+    void ShowMode(UpdateMode mode, bool any)
+    {
+        _at.Visible = _time.Visible = any && mode == UpdateMode.Daily;
+        _modeHelp.Text = any ? StatusText.ModeHelp(mode) : "";
+    }
+
+    void OnModeEdited()
+    {
+        if (_updating) return;
+        int index = _roots.SelectedIndex;
+        if (index < 0 || index >= _working.Roots.Count || _mode.SelectedIndex < 0) return;
+        var root = _working.Roots[index];
+        root.Mode = Modes[_mode.SelectedIndex];
+        root.UpdateTime = _time.Value.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        ShowMode(root.Mode, true);
     }
 
     void OnNameEdited()

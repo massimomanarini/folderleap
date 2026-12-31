@@ -20,6 +20,7 @@ internal sealed class TrayApp : ApplicationContext
     AppConfig _config;
     Catalog _catalog;
     IndexService _service;
+    readonly DateTime _startedUtc = DateTime.UtcNow;
     bool _settingsOpen;
 
     public TrayApp(string dataDirectory, FileLog log)
@@ -41,9 +42,11 @@ internal sealed class TrayApp : ApplicationContext
         }
         UiText.SetLanguage(_config.Language);
 
-        StartIndexing(out _catalog, out _service);
+        _log.Write($"start: version {AppInfo.Version}, {_config.Roots.Count} archives");
+        StartIndexing(out _catalog, out _service, atProgramStart: true);
 
-        _searchForm = new SearchForm(() => _catalog, () => _service.RefreshNow(), _log, Notify);
+        _searchForm = new SearchForm(() => _catalog, () => _service.GetStatuses(), folders => _service.RequestFreshen(folders),
+            () => _service.RefreshNow(), _log, Notify);
         _ = _searchForm.Handle;         // create the window now, hidden: the shortcut only has to show it
         _catalog.Changed += OnCatalogChanged;
 
@@ -108,36 +111,47 @@ internal sealed class TrayApp : ApplicationContext
 
     string SearchMenuText() => UiText.Format("Tray.Search", _config.Hotkey);
 
-    void StartIndexing(out Catalog catalog, out IndexService service)
+    /// <param name="atProgramStart">
+    /// False after a change of settings: archives that are the same as before continue from what is saved
+    /// (index, unfinished indexing, time of the last scan) and are not scanned again for that.
+    /// </param>
+    void StartIndexing(out Catalog catalog, out IndexService service, bool atProgramStart)
     {
         var filter = new NameFilter(_config.ExcludeNames);
         List<RootConfig> roots = _config.Roots;
         Action<string> log = _log.Write;
+        var catalogOptions = new CatalogOptions();
+        catalogOptions.Walk.FolderTimeout = TimeSpan.FromSeconds(Math.Max(1, _config.FolderTimeoutSeconds));
         try
         {
-            catalog = new Catalog(roots, _dataDirectory, filter, null, null, log);
+            catalog = new Catalog(roots, _dataDirectory, filter, null, null, log, catalogOptions);
         }
         catch (ArgumentException)
         {
             // A configuration edited by hand with invalid roots: start without archives; Settings explains why.
             _log.Write("configuration has invalid roots");
             roots = [];
-            catalog = new Catalog(roots, _dataDirectory, filter, null, null, log);
+            catalog = new Catalog(roots, _dataDirectory, filter, null, null, log, catalogOptions);
         }
         catalog.LoadSaved();
         var options = new IndexServiceOptions
         {
             MinScanInterval = TimeSpan.FromMinutes(Math.Max(1, _config.MinScanIntervalMinutes)),
         };
-        service = new IndexService(catalog, roots, filter, options, log);
+        service = new IndexService(catalog, roots, filter, options, log, null, atProgramStart);
         service.Start();
     }
+
+    /// <summary>The state of every archive as text. Without labels it holds no name at all and can be sent as it is.</summary>
+    string Diagnostics(bool withLabels) =>
+        DiagnosticsReport.Build(_service.GetStatuses(), DateTime.UtcNow, _startedUtc, _log.Tail(40), withLabels);
 
     void RestartIndexing()
     {
         _catalog.Changed -= OnCatalogChanged;
-        _service.Dispose();
-        StartIndexing(out _catalog, out _service);
+        _service.Dispose();         // saves what is not saved yet: the new catalog starts from there
+        _log.Write($"settings changed: {_config.Roots.Count} archives");
+        StartIndexing(out _catalog, out _service, atProgramStart: false);
         _catalog.Changed += OnCatalogChanged;
         _searchForm.CatalogReplaced();
     }
@@ -161,9 +175,11 @@ internal sealed class TrayApp : ApplicationContext
         _settingsOpen = true;
         try
         {
-            using var form = new SettingsForm(_config, firstRun || Shell.IsAutostartEnabled());
+            using var form = new SettingsForm(_config, firstRun || Shell.IsAutostartEnabled(),
+                () => _service.GetStatuses(), Diagnostics, () => _service.RefreshNow());
             if (form.ShowDialog() != DialogResult.OK) return;
 
+            var changes = ConfigChanges.Compare(_config, form.Result);
             _config = form.Result;
             try
             {
@@ -174,7 +190,10 @@ internal sealed class TrayApp : ApplicationContext
                 MessageBox.Show(UiText.Get("Error.Settings.Save"), UiText.Get("App.Name"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             Shell.SetAutostart(form.Autostart);
-            RestartIndexing();
+            // Indexing is disturbed only by what concerns it: a new shortcut or language changes nothing there.
+            if (changes.RestartIndexing) RestartIndexing();
+            else if (changes.ScheduleChanged)
+                foreach (var root in _config.Roots) _service.SetSchedule(root.Id, root.Mode, root.DailyTime);
             _searchMenuItem.Text = SearchMenuText();
             if (!RegisterHotkey()) ShowHotkeyProblem();
         }

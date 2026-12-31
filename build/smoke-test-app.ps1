@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Starts the published FolderLeap.exe for a few seconds with one small archive configured and checks
-  that it keeps running, indexes the archive and writes its log. Meant for the CI runner.
+  that it keeps running, indexes the archive, picks up a new file and writes its log. Meant for the CI runner.
 
 .DESCRIPTION
   It writes %LOCALAPPDATA%\FolderLeap\config.json for the current user and removes that folder at the end.
@@ -47,12 +47,27 @@ try {
     Start-Sleep -Seconds 3
     if ($process.HasExited) { throw "FolderLeap.exe ended by itself with exit code $($process.ExitCode)." }
 
+    # A file that arrives while the program runs: Windows reports it, and only its folder is read again.
+    Set-Content -LiteralPath (Join-Path $archive 'Rossi\Contratti\Arrivato.pdf') -Value '' -Encoding ascii
+    $deadline = (Get-Date).AddSeconds(45)
+    while (-not ((Get-Content -LiteralPath $log -Raw) -match 'archive 1: folder update Updated, folders 1, added 1, removed 0')) {
+        if ($process.HasExited) { throw "FolderLeap.exe ended by itself with exit code $($process.ExitCode)." }
+        if ((Get-Date) -gt $deadline) { Write-Host (Get-Content -LiteralPath $log -Raw); throw 'The new file was not picked up by an update of its folder within 45 s.' }
+        Start-Sleep -Milliseconds 500
+    }
+
     $text = Get-Content -LiteralPath $log -Raw
     Write-Host $text
-    if ($text -notmatch 'root smoke: scan Updated, 3 entries') { throw 'The log does not report the scan of the 3 test entries.' }
+    if ($text -notmatch 'start: version \d+\.\d+\.\d+, 1 archives') { throw 'The log does not report the start of the program.' }
+    if ($text -notmatch 'archive 1: first indexing started') { throw 'The log does not report the start of the first indexing.' }
+    if ($text -notmatch 'archive 1: scan Updated, 3 entries') { throw 'The log does not report the scan of the 3 test entries.' }
     if ($text -match 'ui error') { throw 'The log reports an error in the user interface.' }
-    if ($text -match 'Rossi|Contratt') { throw 'The log contains file or folder names.' }
-    Write-Host 'Application smoke test passed: the program stays up, indexes and logs.'
+    if ($text -match 'worker error|scan Failed|scan thread error') { throw 'The log reports an error while indexing.' }
+    # Archives are called by number: neither their name ("Smoke"), nor their id, nor anything inside them.
+    if ($text -match 'Rossi|Contratt|Arrivato|smoke') { throw 'The log contains file, folder or archive names.' }
+    if (Test-Path -LiteralPath (Join-Path $dataDir 'partial-smoke.bin')) { throw 'The file of the unfinished indexing was left behind after the indexing ended.' }
+    if (-not (Test-Path -LiteralPath (Join-Path $dataDir 'scan-state.json'))) { throw 'The time of the last complete scan was not saved.' }
+    Write-Host 'Application smoke test passed: the program stays up, indexes, follows a change and logs without names.'
 }
 finally {
     if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }

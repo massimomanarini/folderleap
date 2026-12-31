@@ -11,6 +11,8 @@ internal sealed class SearchForm : Form
     const int MaxResults = 50;
 
     readonly Func<Catalog> _catalog;
+    readonly Func<List<RootStatus>> _statuses;
+    readonly Action<List<string>> _freshen;
     readonly Action _refresh;
     readonly FileLog _log;
     readonly Action<string> _notify;
@@ -19,10 +21,15 @@ internal sealed class SearchForm : Form
     readonly Label _info = new();
     readonly Label _status = new();
     readonly Label _hint = new();
+    readonly System.Windows.Forms.Timer _clock = new() { Interval = 1000 };     // runs only while the window is visible
 
     CancellationTokenSource? _work;     // the search or folder reading in progress
     int _generation;                    // results of an older request are discarded
     CatalogView? _searchedView;
+    IReadOnlyList<ResultItem> _rows = [];   // the rows on screen
+    string? _shownQuery;                // the query those rows answer; null while showing something else
+    int _refreshPosted;                 // 1 while a "the index changed" message is on its way to this thread
+    bool _refreshWaiting;               // the index changed while the mouse was at work on the list
     bool _contentMode;                  // showing the content of a folder instead of search results
     DialogTarget? _target;              // the file dialog that was in front when the window was called, if any
     List<ResultItem>? _dragCandidates;  // what a drag would carry, decided when the mouse button goes down
@@ -32,10 +39,16 @@ internal sealed class SearchForm : Form
     Font? _boldFontBasis;
     float _averageCharWidth;
 
+    /// <param name="statuses">The state of every archive, for the status line.</param>
+    /// <param name="freshen">Asks to read again the folders of the first results.</param>
     /// <param name="notify">Shows a short message when this window is no longer visible.</param>
-    public SearchForm(Func<Catalog> catalog, Action refresh, FileLog log, Action<string> notify)
+    public SearchForm(Func<Catalog> catalog, Func<List<RootStatus>> statuses, Action<List<string>> freshen, Action refresh,
+        FileLog log, Action<string> notify)
     {
         _catalog = catalog;
+        _statuses = statuses;
+        _freshen = freshen;
+        _clock.Tick += (_, _) => OnClock();
         _refresh = refresh;
         _log = log;
         _notify = notify;
@@ -152,6 +165,7 @@ internal sealed class SearchForm : Form
         Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 3);
         UpdateStatus();
         if (!Visible) Show();
+        _clock.Start();
         Activate();
         NativeMethods.SetForegroundWindow(Handle);
         _box.Focus();
@@ -163,6 +177,8 @@ internal sealed class SearchForm : Form
     {
         CancelWork();
         _dragCandidates = null;
+        _clock.Stop();
+        _refreshWaiting = false;
         Hide();
     }
 
@@ -212,6 +228,7 @@ internal sealed class SearchForm : Form
         if (disposing)
         {
             CancelWork();
+            _clock.Dispose();
             _boldFont?.Dispose();
         }
         base.Dispose(disposing);
@@ -219,17 +236,43 @@ internal sealed class SearchForm : Form
 
     // ---- notifications from the index ---------------------------------------------------------
 
-    /// <summary>Safe to call from any thread.</summary>
+    /// <summary>Safe to call from any thread, as often as needed: calls that arrive together count as one.</summary>
     public void NotifyCatalogChanged()
     {
+        if (Interlocked.Exchange(ref _refreshPosted, 1) == 1) return;
         Action update = () =>
         {
+            Volatile.Write(ref _refreshPosted, 0);
             if (!Visible) return;
             UpdateStatus();
-            // Search again only when the index really changed, so a selection is not lost for nothing.
-            if (!_contentMode && !ReferenceEquals(_searchedView, _catalog().Current)) StartSearch();
+            RefreshResults();
         };
         Post(update);
+    }
+
+    /// <summary>
+    /// The index changed by itself (a first indexing that goes on, a folder read again). The rows are
+    /// brought up to date without disturbing the user: see <see cref="ResultRefresh.Merge"/>.
+    /// </summary>
+    void RefreshResults()
+    {
+        // Search again only when the index really changed, so nothing is redrawn for nothing.
+        if (_contentMode || ReferenceEquals(_searchedView, _catalog().Current)) return;
+        if (_dragging || MouseButtons != MouseButtons.None)
+        {
+            _refreshWaiting = true;     // not in the middle of a click or a drag: the clock tries again
+            return;
+        }
+        _refreshWaiting = false;
+        StartSearch(byItself: true);
+    }
+
+    /// <summary>Once a second while the window is visible: the status line shows progress, so it must move.</summary>
+    void OnClock()
+    {
+        if (!Visible) return;
+        UpdateStatus();
+        if (_refreshWaiting) RefreshResults();
     }
 
     /// <summary>The settings changed and a new catalog is in use.</summary>
@@ -237,6 +280,7 @@ internal sealed class SearchForm : Form
     {
         _searchedView = null;
         _contentMode = false;
+        _shownQuery = null;
         SetRows([], "");
         if (Visible)
         {
@@ -259,9 +303,9 @@ internal sealed class SearchForm : Form
 
     void UpdateStatus()
     {
-        string text = StatusText.Summary(_catalog().GetStatuses(), DateTime.UtcNow);
-        _status.Text = text;
-        _status.Visible = text.Length > 0;
+        string text = StatusText.Summary(_statuses(), DateTime.UtcNow);
+        if (_status.Text != text) _status.Text = text;
+        if (_status.Visible != text.Length > 0) _status.Visible = text.Length > 0;
     }
 
     /// <summary>The bottom line always says what Enter will do with the selected row.</summary>
@@ -291,7 +335,8 @@ internal sealed class SearchForm : Form
         _work = null;
     }
 
-    void StartSearch()
+    /// <param name="byItself">True when the index changed and the user did nothing: then the rows are merged, not replaced.</param>
+    void StartSearch(bool byItself = false)
     {
         CancelWork();
         _contentMode = false;
@@ -301,6 +346,7 @@ internal sealed class SearchForm : Form
         _searchedView = view;
         if (string.IsNullOrWhiteSpace(query))
         {
+            _shownQuery = null;
             SetRows([], "");
             return;
         }
@@ -318,7 +364,16 @@ internal sealed class SearchForm : Form
                     string info = result.Items.Count == 0 ? UiText.Get("Search.NoResults")
                         : result.CorrectedQuery is null ? ""
                         : UiText.Format("Search.ResultsFor", result.CorrectedQuery);
+                    if (byItself && _shownQuery == query)
+                    {
+                        MergeRows(result.Items, info);
+                        return;
+                    }
+                    _shownQuery = query;
                     SetRows(result.Items, info);
+                    // Read the folders of the first results again, in the background: something may have just arrived there.
+                    var folders = ResultRefresh.FoldersToFreshen(result.Items);
+                    if (folders.Count > 0) _freshen(folders);
                 };
                 Post(show);
             }
@@ -337,6 +392,7 @@ internal sealed class SearchForm : Form
     {
         CancelWork();
         _contentMode = true;
+        _shownQuery = null;
         int generation = _generation;
         var scanner = _catalog().Scanner;
         string title = UiText.Format("Search.ContentOf", folder.Name);
@@ -365,12 +421,48 @@ internal sealed class SearchForm : Form
     void SetRows(IReadOnlyList<ResultItem> rows, string info)
     {
         _dragCandidates = null;
+        _rows = rows;
         _list.BeginUpdate();
         _list.Items.Clear();
         foreach (var row in rows) _list.Items.Add(row);
         _list.EndUpdate();
         if (_list.Items.Count > 0) _list.SetSelected(0, true);
         _info.Text = info;
+        UpdateHint();
+    }
+
+    /// <summary>
+    /// Brings the rows up to date after the index changed by itself. The selected rows and all the rows
+    /// above them, and the row under the mouse, are not touched: they stay the same objects in the same
+    /// places, so Enter and a double click act on what the user saw. Rows that arrive in an empty list
+    /// are not selected by the program: Enter never acts on a row that appeared by itself.
+    /// </summary>
+    void MergeRows(IReadOnlyList<ResultItem> fresh, string info)
+    {
+        int frozen = 0;
+        foreach (int index in _list.SelectedIndices) frozen = Math.Max(frozen, index + 1);
+        Point mouse = _list.PointToClient(Cursor.Position);
+        if (_list.ClientRectangle.Contains(mouse))
+        {
+            int under = _list.IndexFromPoint(mouse);
+            if (under >= 0 && under < _list.Items.Count) frozen = Math.Max(frozen, under + 1);
+        }
+        var merged = ResultRefresh.Merge(_rows, fresh, frozen, MaxResults);
+        if (ReferenceEquals(merged, _rows)) return;
+
+        int top = _list.TopIndex;
+        _list.BeginUpdate();
+        for (int i = _list.Items.Count - 1; i >= merged.Count; i--) _list.Items.RemoveAt(i);
+        for (int i = 0; i < merged.Count; i++)
+        {
+            if (i >= _list.Items.Count) _list.Items.Add(merged[i]);
+            else if (!ReferenceEquals(_list.Items[i], merged[i])) _list.Items[i] = merged[i];
+        }
+        _list.EndUpdate();
+        if (top < _list.Items.Count) _list.TopIndex = top;
+        _rows = merged;
+        // The note above the list changes only when it is about the results as a whole.
+        if (frozen == 0 || info.Length == 0) _info.Text = merged.Count == 0 ? UiText.Get("Search.NoResults") : info;
         UpdateHint();
     }
 
@@ -483,7 +575,12 @@ internal sealed class SearchForm : Form
     /// </summary>
     void Go(bool inExplorer)
     {
-        if (Selected is not { } item) return;
+        if (Selected is not { } item)
+        {
+            // Rows that appeared by themselves are not selected: the first Enter selects, the second acts.
+            if (_list.Items.Count > 0 && _list.SelectedIndices.Count == 0) _list.SetSelected(0, true);
+            return;
+        }
         bool exists = item.IsDirectory ? Directory.Exists(item.FullPath) : File.Exists(item.FullPath);
         if (!exists)
         {
