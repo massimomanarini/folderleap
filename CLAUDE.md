@@ -56,7 +56,7 @@ Per creare installer e zip: `docs/releasing.md`, "Compilare l'installer a mano".
 - `[skip ci]` va bene per le modifiche ai soli documenti, **mai sul commit a cui punterà un tag**: il flusso di rilascio non parte.
 - `AppId` in `installer/folderleap.iss` non si cambia mai.
 
-## Stato al 30/12/2026
+## Stato al 31/12/2026
 
 Versione **0.1.0**, prima anteprima pubblica, creata a mano sul PC del titolare. Il numero in `Directory.Build.props` è ancora 0.1.0: va aumentato prima della prossima release.
 
@@ -65,7 +65,7 @@ Versione **0.1.0**, prima anteprima pubblica, creata a mano sul PC del titolare.
 **Mai provato, o non confermato:**
 - Google Drive in streaming: durata della scansione, cartelle mancanti, file creati da un altro PC;
 - installazione su un PC senza .NET; aggiornamento sopra una versione precedente;
-- GitHub Actions: nessuna esecuzione è mai partita, erano tutte in coda;
+- il flusso di rilascio su GitHub (`release.yml`). CI invece funziona: su `main` passano test, pacchetti, installer, avvio e finestre vere;
 - Windows 10;
 - quasi tutti i programmi elencati in `docs/compatibility.md`.
 

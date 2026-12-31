@@ -15,7 +15,7 @@ Sistema su cui il programma è stato avviato finora: Windows 11. **Windows 10 no
 
 | Dove | Data | Esito | Note |
 |---|---|---|---|
-| GitHub Actions, `windows-latest` | | | |
+| GitHub Actions, `windows-latest` (Windows Server 2025) | 31/12/2026 | ok, `0 failed` | Stessi casi della prova sul PC del titolare: finestre Apri, sei casi di finestra Salva, Salva di vecchio tipo. Su Windows Server, non su Windows 11 |
 | PC del titolare, Windows 11 | 30/12/2026 | ok, `0 failed` | Tre esecuzioni: la prima versione della prova, quella con le 18 combinazioni e il controllo regolare con la via definitiva (percorso fino a 230 caratteri, accenti, nome modificato, cartella inesistente) |
 
 Dettaglio della prova del 30/12/2026 (finestre aperte dalla prova stessa, non da programmi reali):
