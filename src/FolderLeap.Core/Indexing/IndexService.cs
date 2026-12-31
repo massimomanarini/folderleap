@@ -123,6 +123,7 @@ public sealed class IndexService : IDisposable
             {
                 worker.Mode = mode;
                 worker.DailyTime = dailyTime;
+                worker.AtProgramStart = false;      // a choice made now is not a reason to scan at once
             }
             worker.Wake.Set();
         }
@@ -196,11 +197,14 @@ public sealed class IndexService : IDisposable
         {
             try
             {
-                EnsureWatcher(worker);
                 var status = _catalog.GetStatus(worker.RootId);
                 var now = UtcNow;
                 long ticks = Environment.TickCount64;
                 var wait = TimeSpan.FromHours(1);
+                // Notifications are asked for only once the archive has shown that it answers: this thread
+                // must never be the one that waits on an archive that does not.
+                bool answers = status.IsScanning ? status.ScanFolders > 0 : status.HasCompleteIndex && status.State == RootState.UpToDate;
+                if (!EnsureWatcher(worker, answers) && status.IsScanning) wait = TimeSpan.FromSeconds(5);
                 bool startScan = false;
                 List<string>? batch = null;
                 int subfolders = 0;
@@ -391,7 +395,8 @@ public sealed class IndexService : IDisposable
         thread.Start();
     }
 
-    void EnsureWatcher(Worker worker)
+    /// <summary>Returns false when notifications are wanted and not there yet.</summary>
+    bool EnsureWatcher(Worker worker, bool rootAnswers)
     {
         bool wanted;
         lock (worker.Gate) wanted = _options.UseWatchers && worker.Mode != UpdateMode.Manual;
@@ -399,12 +404,13 @@ public sealed class IndexService : IDisposable
         {
             DisposeWatcher(Interlocked.Exchange(ref worker.Watcher, null));
             lock (worker.Gate) worker.WatcherState = "off";
-            return;
+            return true;
         }
-        if (worker.Watcher is not null) return;
+        if (worker.Watcher is not null) return true;
+        if (!rootAnswers) return false;
         try
         {
-            if (!Directory.Exists(worker.RootPath)) return;
+            if (!Directory.Exists(worker.RootPath)) return false;
             var watcher = new FileSystemWatcher(worker.RootPath)
             {
                 IncludeSubdirectories = true,
@@ -419,6 +425,7 @@ public sealed class IndexService : IDisposable
             watcher.EnableRaisingEvents = true;
             worker.Watcher = watcher;
             lock (worker.Gate) worker.WatcherState = "on";
+            return true;
         }
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException
                                       or PlatformNotSupportedException or InvalidOperationException)
@@ -430,6 +437,7 @@ public sealed class IndexService : IDisposable
                 worker.WatcherState = e.GetType().Name;
             }
             if (isNew) _log($"archive {_workers.IndexOf(worker) + 1}: no change notifications, {e.GetType().Name}");
+            return true;        // asked and refused: not asked again at every turn
         }
     }
 

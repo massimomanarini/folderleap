@@ -53,25 +53,38 @@ Per creare installer e zip: `docs/releasing.md`, "Compilare l'installer a mano".
 - Nei commenti XML (`.csproj`, `.props`) non può comparire `--`: la compilazione fallisce.
 - I pesi del punteggio si cambiano in `Scoring.cs` **e** nell'implementazione di controllo dei test (`OracleTests`).
 - Le scansioni devono restare entro circa il 5% del tempo (`docs/spec.md`, sezione 5): su un disco intero, un limite più largo teneva il programma sempre al lavoro.
+- Un indice parziale (prima indicizzazione non finita) non deve mai passare per completo: sta in `partial-<id>.bin`, non in `index-<id>.bin`, e non è mai termine di paragone per la regola 3. Il formato di `index-<id>.bin` è quello della 0.1.0 e non si cambia senza continuare a leggere il vecchio.
+- L'ordine dell'elenco di un archivio dipende solo dal contenuto (`FolderTree`), non dall'ordine di lettura: chi cambia la scansione deve far passare i test che la confrontano con l'ordine della 0.1.0.
+- Nel log e nel testo della Diagnostica gli archivi si chiamano `archive 1`, `archive 2`: l'identificativo deriva dal nome scelto dall'utente. `build/smoke-test-app.ps1` lo controlla.
+- Una chiamata al disco può non tornare mai: non si fa sul thread dell'interfaccia né su quello che decide i tempi, ma su un thread che si può abbandonare (`TreeWalk`), e mai più di 3 per archivio.
+- Nei test, su Windows una pausa breve dura almeno 15 ms: i tempi limite troppo stretti falliscono solo lì.
 - `[skip ci]` va bene per le modifiche ai soli documenti, **mai sul commit a cui punterà un tag**: il flusso di rilascio non parte.
 - `AppId` in `installer/folderleap.iss` non si cambia mai.
 
 ## Stato al 31/12/2026
 
-Versione **0.1.0**, prima anteprima pubblica, creata a mano sul PC del titolare. Il numero in `Directory.Build.props` è ancora 0.1.0: va aumentato prima della prossima release.
+Pubblicata: **0.1.0**, prima anteprima pubblica, creata a mano sul PC del titolare.
 
-**Funziona su Windows 11:** ricerca, icona, scorciatoia, impostazioni, finestre Apri e Salva di nuovo tipo, trascinamento, installazione con il setup e disinstallazione (sul PC del titolare). Provato anche su un intero disco di circa 680.000 elementi.
+In lavorazione sul ramo `stage-5-indexing`: **0.1.1** (il numero in `Directory.Build.props` è già 0.1.1), che rifà l'indicizzazione (`docs/spec.md`, sezione 5): a livelli e cercabile mentre procede, riprendibile dopo un'interruzione, avanzamento nella riga di stato, cartelle che non rispondono saltate e riprovate, notifiche e ricerche che fanno rileggere solo le cartelle interessate, modalità di aggiornamento per archivio, scheda Diagnostica. **Non è unita a `main` e non è pubblicata.**
+
+**Funziona su Windows 11 (0.1.0, provato dal titolare):** ricerca, icona, scorciatoia, impostazioni, finestre Apri e Salva di nuovo tipo, trascinamento, installazione con il setup e disinstallazione. Provato anche su un intero disco di circa 680.000 elementi, e installato su alcuni PC con Google Drive in streaming: su quasi tutti indicizza e funziona; su uno dopo 40 minuti la prima scansione non era finita, senza modo di capire perché (da qui la 0.1.1). Il log di quel PC non è ancora stato visto: la causa non è nota.
+
+**0.1.1, provato solo in automatico:** i test di Core (Linux e Windows) e, su GitHub, compilazione dell'App, pacchetti, installer, finestre vere e avvio, compreso un file nuovo raccolto rileggendo la sua cartella. **Nessuna persona ha ancora usato l'App della 0.1.1**: finestra di ricerca durante l'indicizzazione, impostazioni con le modalità, scheda Diagnostica. I controlli sono in `docs/testing.md`, sezione 6 bis.
 
 **Mai provato, o non confermato:**
-- Google Drive in streaming: durata della scansione, cartelle mancanti, file creati da un altro PC;
-- installazione su un PC senza .NET; aggiornamento sopra una versione precedente;
-- il flusso di rilascio su GitHub (`release.yml`). CI invece funziona: su `main` passano test, pacchetti, installer, avvio e finestre vere;
+- la 0.1.1 su Google Drive in streaming, e sul PC lento che ha fatto nascere il lavoro;
+- se Google Drive segnala le modifiche fatte da un altro PC (`docs/testing.md`, controllo 111);
+- una cartella che davvero non risponde mai: solo simulata nei test;
+- installazione su un PC senza .NET; aggiornamento dalla 0.1.0 alla 0.1.1;
+- il flusso di rilascio su GitHub (`release.yml`). CI invece funziona;
 - Windows 10;
 - quasi tutti i programmi elencati in `docs/compatibility.md`.
 
 ## Prossimi passi
 
-**Prima, le verifiche:** l'elenco qui sopra, cominciando da Google Drive e dall'installazione su un altro PC.
+**Prima, la 0.1.1:** il titolare la prova su Windows (`docs/testing.md`, sezione 6 bis, a partire dai controlli 100-105), poi sul PC lento, da cui serve il testo della scheda Diagnostica. Solo dopo: unione a `main` e release, su richiesta del titolare.
+
+**Poi le verifiche** rimaste nell'elenco qui sopra.
 
 **Poi le funzioni** (`docs/spec.md`, sezioni 6 e 10):
 1. voci usate di recente: più in alto nei risultati, e mostrate quando la casella è vuota;
@@ -79,6 +92,8 @@ Versione **0.1.0**, prima anteprima pubblica, creata a mano sul PC del titolare.
 3. cartella di appoggio, per i programmi che non accettano il trascinamento;
 4. parole trovate in evidenza, icone per tipo di file, tema scuro;
 5. finestre di scelta cartella attraverso la barra dell'indirizzo: prima si guarda l'esito dell'esperimento in `DialogCheck`.
+
+Rimasto fuori dalla 0.1.1, da valutare con i dati del PC lento: riprendere dopo un'interruzione anche una scansione di controllo (oggi riparte da capo, e l'indice precedente resta in uso); più thread di lettura per gli archivi lenti; modificare le esclusioni dalle Impostazioni.
 
 **Distribuzione:** firma del codice (da valutare SignPath Foundation), pubblicazione su winget, aggiornamenti.
 

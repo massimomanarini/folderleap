@@ -8,7 +8,7 @@ Ricerca istantanea di cartelle e file per Windows. Scrivi due parole e sei nella
 
 ![Allegare un file in Gmail: si apre la finestra dei file, due parole in FolderLeap, Invio, e la finestra è nella cartella giusta](docs/images/demo.gif)
 
-> **Stato: prima anteprima pubblica (0.1.0).** Ricerca, icona vicino all'orologio, scorciatoia, impostazioni, finestre Apri e Salva e trascinamento funzionano su Windows 11. Le finestre dei file di vecchio tipo e quelle per scegliere una cartella non vengono comandate: FolderLeap copia il percorso, da incollare. Che cosa è stato provato e con quale programma è nella [tabella di compatibilità](docs/compatibility.md). La specifica è in [docs/spec.md](docs/spec.md), le istruzioni per compilare e provare in [docs/testing.md](docs/testing.md).
+> **Stato: prima anteprima pubblica (0.1.0).** Ricerca, icona vicino all'orologio, scorciatoia, impostazioni, finestre Apri e Salva e trascinamento funzionano su Windows 11. Le finestre dei file di vecchio tipo e quelle per scegliere una cartella non vengono comandate: FolderLeap copia il percorso, da incollare. Che cosa è stato provato e con quale programma è nella [tabella di compatibilità](docs/compatibility.md). La versione 0.1.1, non ancora pubblicata, cambia il modo in cui gli archivi vengono indicizzati e tenuti aggiornati: supera i test automatici, ma nessuno l'ha ancora provata a mano. La specifica è in [docs/spec.md](docs/spec.md), le istruzioni per compilare e provare in [docs/testing.md](docs/testing.md).
 
 ## Scaricare
 
@@ -34,6 +34,9 @@ rossi contratti   →   Clienti › Rossi › Contratti
 - Salta direttamente a una cartella, o sceglie un file, dentro la finestra Apri standard di qualsiasi programma (per esempio per allegare un file in Outlook o Gmail)
 - Salta a una cartella dentro la finestra Salva standard: il nome del file che stai salvando non viene mai toccato, e FolderLeap non preme mai Salva
 - Trascina i file dai risultati in una mail o in un altro programma: sempre una copia, mai uno spostamento
+- Archivi grandi o lenti: la prima indicizzazione procede a livelli, ciò che ha trovato si può cercare mentre va avanti, e dopo un'interruzione riprende da dove era *(dalla 0.1.1)*
+- Si tiene aggiornato da solo, rileggendo solo le cartelle cambiate; per ogni archivio si può scegliere ogni quanto controllare tutto, o lasciare Automatico *(dalla 0.1.1)*
+- Una pagina Diagnostica il cui testo si può copiare e mandare senza alcun nome di archivio, cartella o file *(dalla 0.1.1)*
 - Ignora gli accenti e tollera gli errori di battitura
 - Sola lettura sui tuoi archivi, tutto in locale, nessuna telemetria
 - Nessun controllo della tastiera e nessun input finto di tastiera o mouse: FolderLeap invia solo messaggi alla finestra dei file che gli hai chiesto di spostare

@@ -9,6 +9,7 @@ Guida pratica per chi ha un PC Windows 11 con l'SDK di .NET 10 e vuole verificar
 | `FolderLeap.Core` (ricerca, scansione, indice salvato, aggiornamento, testi) | Compilato ed eseguito su Linux: tutti i test passati, 1 saltato |
 | Benchmark | Eseguito su Linux |
 | `FolderLeap.App` (finestra, tray, scorciatoia, impostazioni, icona) | Scritto su Linux, dove non si può compilare. **Compilato e avviato su Windows il 30/12/2026**: funziona. I controlli della sezione 6 non sono ancora stati riportati uno per uno |
+| Indicizzazione della 0.1.1 (a tappe, ripresa, cartelle che non rispondono, aggiornamenti mirati, modalità, diagnostica) | Logica, tempi e testi provati in Core su Linux e su Windows (CI) con archivi simulati. L'App compila e parte su GitHub, dove un file nuovo viene raccolto rileggendo la sua cartella. **Nessuna persona l'ha ancora provata: sezione 6 bis.** Mai provata su Google Drive |
 | Finestre Apri/Salva e trascinamento (tappa 4) | Regole e procedure provate in Core su Linux con finestre simulate. Finestre Apri provate su Windows 11 il 30/12/2026: funzionano. Finestre Salva spostate attraverso la barra dell'indirizzo: provate lo stesso giorno con la prova automatica e con il Blocco note, funzionano. Programma per programma: vedi la sezione 7 |
 
 Se un comando dà errore, copiare l'intero messaggio: serve così com'è per correggere.
@@ -52,7 +53,7 @@ dotnet run -c Release --project tests/FolderLeap.Core.Tests
 **Atteso:** una riga `PASS` per ogni test e in fondo qualcosa come
 
 ```
-161 passed, 0 failed, 1 skipped, 6.5 s
+207 passed, 0 failed, 1 skipped, 23 s
 ```
 
 - Conta `0 failed`. Con un test fallito compare `FAIL`, il motivo, e in fondo l'elenco `FAILED: ...`.
@@ -183,7 +184,7 @@ Nella finestra Impostazioni, scheda "Informazioni".
 
 | # | Cosa fare | Risultato atteso |
 |---|---|---|
-| 11a | Aprire la scheda | Icona di FolderLeap, nome, "Versione 0.1.0" (la stessa di `Directory.Build.props`), "Sviluppato da Massimo Manarini", email, LinkedIn, codice sorgente e licenza. I pulsanti OK e Annulla restano visibili sotto |
+| 11a | Aprire la scheda | Icona di FolderLeap, nome, "Versione 0.1.1" (la stessa di `Directory.Build.props`), "Sviluppato da Massimo Manarini", email, LinkedIn, codice sorgente e licenza. I pulsanti OK e Annulla restano visibili sotto |
 | 11b | Clic sull'indirizzo email | Si apre il programma di posta con un nuovo messaggio a info@massimomanarini.it. Su un PC senza programma di posta: Windows chiede quale usare, oppure compare un avviso con l'indirizzo da copiare. In nessun caso il programma si chiude |
 | 11c | Clic su LinkedIn, su "Codice sorgente" e sulla licenza | Si aprono nel browser predefinito: il profilo LinkedIn, il repository su GitHub, il file LICENSE |
 | 11d | Aprire la scheda senza fare clic su nulla, con il PC scollegato dalla rete | La scheda si vede uguale: il programma non si collega a nulla da solo |
@@ -215,14 +216,92 @@ Premere `Ctrl+Shift+Space` da un programma qualsiasi (per esempio dal Blocco not
 
 | # | Cosa fare | Risultato atteso |
 |---|---|---|
-| 27 | Creare in Esplora risorse `Clienti\Neri\Contratti`, attendere qualche secondo, cercare `neri` | La cartella si trova senza fare nulla (entro 15 secondi circa, con questa cartella di prova; su un archivio grande l'attesa è 20 volte la durata di una scansione, vedi `spec.md`, sezione 5). Se non compare, premere F5 nella finestra di ricerca e riprovare: annotare quale dei due casi |
+| 27 | Creare in Esplora risorse `Clienti\Neri\Contratti`, attendere qualche secondo, cercare `neri` | La cartella si trova senza fare nulla, entro 3 secondi circa: dalla 0.1.1 a una notifica si rilegge solo la cartella interessata (`spec.md`, sezione 5). Se non compare, premere F5 nella finestra di ricerca e riprovare: annotare quale dei due casi |
 | 28 | Uscire dal programma (menu → Esci) e riavviarlo; cercare subito `rossi` | I risultati ci sono subito: arrivano dall'indice salvato |
 | 29 | Rinominare `FolderLeapProva\Progetti` in `ProgettiX`, premere F5, cercare `rossi contratti` | Progetti › Rossi › Contratti c'è ancora. In basso: "Progetti: non raggiungibile, indice di … fa". Invio su quella riga: messaggio "Impossibile aprire" |
 | 30 | Nel frattempo creare `Clienti\Verdi`, F5, cercare `verdi` | Si trova: l'altro archivio continua ad aggiornarsi |
 | 31 | Rinominare di nuovo in `Progetti`, F5 | L'avviso in basso sparisce |
-| 32 | Cancellare `Clienti\Rossi` (più del 30% dell'archivio), F5, cercare `rossi` | I risultati sotto Clienti › Rossi restano finché due scansioni di seguito non trovano lo stesso calo; nel frattempo in basso c'è l'avviso "sembrano mancare molti elementi". Spariscono al primo o al secondo F5: la prima delle due scansioni può essere già partita da sola, per la notifica della cancellazione |
-| 33 | Aprire `%LOCALAPPDATA%\FolderLeap\log.txt` | Contiene righe con conteggi e tempi. **Nessun nome di file o cartella** |
+| 32 | Cancellare `Clienti\Rossi` (più del 30% dell'archivio), F5, cercare `rossi` | I risultati sotto Clienti › Rossi restano finché due scansioni complete di seguito non trovano lo stesso calo; nel frattempo in basso c'è l'avviso "sembrano mancare molti elementi". Spariscono al primo o al secondo F5: la prima delle due scansioni può essere già partita da sola, dopo che la rilettura della cartella è stata trattenuta |
+| 33 | Aprire `%LOCALAPPDATA%\FolderLeap\log.txt` | Contiene righe con conteggi e tempi. **Nessun nome di file, di cartella o di archivio**: gli archivi sono `archive 1`, `archive 2`, nell'ordine delle Impostazioni |
 | 34 | Gestione attività, con il programma fermo da un minuto | CPU a 0% o quasi; annotare la memoria usata |
+
+---
+
+## 6 bis. Controlli manuali della versione 0.1.1: indicizzazione
+
+Tutto ciò che segue è stato provato solo in automatico (test di Core, e l'avvio del programma su GitHub): **nessuna persona l'ha ancora visto funzionare**. I controlli sono in ordine di importanza; i primi sei bastano per capire se la versione si può dare agli altri PC.
+
+Serve un archivio grande, per avere il tempo di guardare: va bene l'intero disco `C:\` (sul PC del titolare circa 680.000 elementi, mezzo minuto), oppure `C:\Windows`. Per ripetere una prova da capo: uscire dal programma, cancellare in `%LOCALAPPDATA%\FolderLeap` i file `index-*.bin`, `partial-*.bin` e `scan-state.json`, riavviare.
+
+### Prima indicizzazione a tappe
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 100 | Impostazioni → "Aggiungi cartella…" → `C:\` → OK. Aprire subito la ricerca | In basso: "…: prima indicizzazione, N elementi finora, meno di un minuto". **Il numero cresce** a ogni secondo o due |
+| 101 | Sempre subito, mentre il numero cresce, cercare `windows` o `program` | Le cartelle del primo livello si trovano **entro uno o due secondi dall'OK**, molto prima che l'indicizzazione finisca |
+| 102 | Mentre il numero cresce: menu dell'icona → Esci. Riavviare il programma e cercare subito `windows` | Si trova subito. In basso il numero **riparte da dove era arrivato, non da zero**, e continua a crescere. Nel log (`log.txt`) c'è una riga `first indexing resumed, N entries found before` |
+| 103 | Mentre il numero cresce: chiudere il programma da Gestione attività ("Termina attività"), come se il PC si spegnesse. Riavviare | Come sopra. Può mancare al più l'ultimo minuto di lavoro |
+| 104 | Mentre il numero cresce: aprire Impostazioni e premere OK senza cambiare nulla. Poi riaprirle, cambiare la scorciatoia, OK | In entrambi i casi il numero **non riparte da zero**: l'indicizzazione non viene disturbata |
+| 105 | Aspettare la fine | La riga in basso sparisce. Nella cartella dei dati c'è `index-….bin` e **non c'è più** `partial-….bin` |
+
+### Risultati che si aggiornano da soli
+
+Da fare durante una prima indicizzazione (ripartire da capo come detto sopra).
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 106 | Cercare una parola comune (`data`, `config`), scendere con ↓ alla terza riga e guardare | Le prime tre righe **non si muovono e non cambiano**; sotto la selezione le righe possono cambiare. Niente sfarfallio |
+| 107 | Sulla riga selezionata premere Invio mentre le righe sotto stanno cambiando | Si apre **la voce che era selezionata**, non un'altra |
+| 108 | Cercare un nome che ancora non c'è (qualcosa di molto profondo) e aspettare che compaia | Quando le righe compaiono da sole **nessuna è selezionata**. Il primo Invio seleziona la prima, il secondo la apre |
+
+### Aggiornamento di una sola cartella
+
+Con la cartella `FolderLeapProva` della sezione 6.
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 109 | Creare un file in `Clienti\Rossi\Contratti`, aspettare 3 secondi, cercarlo | Si trova. Nel log: `archive N: folder update Updated, folders 1, added 1, removed 0`: è stata riletta **una cartella**, non l'archivio |
+| 110 | Con l'intero disco `C:\` tra gli archivi: creare e cancellare qualche file sul Desktop, poi guardare Gestione attività per un minuto | CPU del programma vicina a 0%, con brevi punte. Nel log qualche riga `folder update`, nessuna scansione completa in più |
+| 111 | **Google Drive**: da un altro PC o dal sito creare un file in una cartella. Su questo PC, senza toccare nulla per un minuto, cercare il nome del file | Annotare se si trova già (allora Drive manda le notifiche). Se non si trova: cercare il nome della **cartella**, aspettare due secondi, cercare di nuovo il file: deve trovarsi (la ricerca ha fatto rileggere la cartella). Annotare quale dei due casi: è la risposta a una domanda ancora aperta |
+| 112 | Cancellare `Clienti\Rossi` (più del 30% dell'archivio), cercare `rossi` | I risultati restano, e in basso c'è "sembrano mancare molti elementi": una sola cartella riletta non può togliere così tanto. Spariscono dopo uno o due F5 |
+
+### Modalità di aggiornamento
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 113 | Impostazioni, selezionare un archivio | Sotto il nome: "Aggiornamento:" con l'elenco su **Automatico**, una riga che spiega la scelta, e una riga "Aggiornato … fa, prossimo controllo alle …". La seconda riga cambia da sola |
+| 114 | Scegliere una per una le quattro voci | La riga di spiegazione cambia ed è comprensibile. L'ora compare solo con "Una volta al giorno" |
+| 115 | Cambiare solo la modalità, OK | Nel log **non** compare `settings changed` e non parte un nuovo controllo: gli archivi non vengono riletti |
+| 116 | "Solo a richiesta", OK. Creare un file nell'archivio, aspettare un minuto, cercarlo | **Non** si trova. Aprendo la sua cartella con → si vede (quella lettura è sempre dal vivo). Dopo F5 si trova. Nelle Impostazioni: "nessun controllo automatico" |
+| 117 | "Una volta al giorno" con l'ora due minuti più avanti, OK. Riaprire le Impostazioni | "prossimo controllo alle" con quell'ora. A quell'ora nel log compare `check started`; dopo, "prossimo controllo domani alle …" |
+| 118 | "Una volta al giorno" con l'ora due minuti più avanti; uscire dal programma, aspettare che l'ora passi, riavviare | Il controllo perso parte **cinque minuti dopo l'avvio** (nelle Impostazioni si legge l'ora), non subito e non domani |
+| 119 | "Frequente", OK | "prossimo controllo" entro pochi minuti, su un archivio piccolo |
+| 120 | Rimettere "Automatico". Uscire e riavviare il programma | All'avvio nel log compare `check started` per quell'archivio: in automatico si controlla a ogni avvio |
+
+### Diagnostica
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 121 | Impostazioni → scheda "Diagnostica" | Per ogni archivio: stato, elementi, ultimo controllo, prossimo controllo, cartelle non lette, notifiche. Sullo schermo accanto ad "Archive 1" c'è il nome dell'archivio. In fondo le ultime righe del log. Il testo è in inglese |
+| 122 | "Copia tutto", poi Ctrl+V nel Blocco note | Lo stesso testo, ma **senza il nome degli archivi**: solo "Archive 1", "Archive 2". **Nessun nome di cartella o di file, nessun percorso**. Controllarlo con attenzione almeno una volta su un archivio vero prima di mandarlo a qualcuno |
+| 123 | "Aggiorna ora" nella stessa scheda | Parte un controllo: "next complete scan: running now", poi lo stato torna normale |
+
+### Archivi che spariscono o non rispondono
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 124 | Con una chiavetta USB o un disco di rete con molti file: aggiungerlo, e **scollegarlo durante la prima indicizzazione** | In basso: "non raggiungibile. La prima indicizzazione riprende quando torna (N elementi finora)". Ciò che era stato trovato si cerca ancora |
+| 125 | Ricollegarlo | Entro cinque minuti l'indicizzazione riprende da dove era, da sola |
+| 126 | Sul PC dove la 0.1.0 restava su "scansione in corso": installare la 0.1.1, aspettare qualche minuto, poi Diagnostica → "Copia tutto" | Mandare il testo allo sviluppatore così com'è. Guardare in particolare `no answer`, `calls that have not returned` e l'ultima cartella letta ("last folder read … ago") |
+
+Una cartella che non risponde mai non si può provocare a mano: quel caso è coperto solo dai test automatici.
+
+### Aggiornamento dalla 0.1.0
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 127 | Su un PC con la 0.1.0 già configurata e indicizzata: installare la 0.1.1 sopra, avviare, cercare subito | I risultati ci sono subito, dall'indice della 0.1.0. Archivi, scorciatoia e lingua sono quelli di prima; ogni archivio è su "Automatico" |
+| 128 | Gestione attività, con il programma fermo da un minuto e nessuna modifica in corso | CPU a 0% |
 
 ---
 
@@ -323,4 +402,4 @@ In Gmail, "Inserisci file utilizzando Drive" non apre una finestra di Windows ma
 - Per ogni controllo non riuscito: il numero, cosa è successo, e se possibile una schermata.
 - Impressioni d'uso: dimensione della finestra e dei caratteri, velocità percepita, ordine dei risultati.
 
-Con un archivio vero (Google Drive, NAS) conviene rifare almeno i controlli 13, 27, 28 e 29 e le verifiche V1 e V2 della sezione 3 di `spec.md`. **Non annotare nel repository nomi o percorsi reali.**
+Con un archivio vero (Google Drive, NAS) conviene rifare almeno i controlli 13, 27, 28 e 29, e della sezione 6 bis i controlli 100-105, 111 e 126, e le verifiche V1 e V2 della sezione 3 di `spec.md`. **Non annotare nel repository nomi o percorsi reali.**

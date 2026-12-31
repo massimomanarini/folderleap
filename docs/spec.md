@@ -7,7 +7,7 @@ Ricerca istantanea di cartelle e file per Windows 11: scorciatoia, due parole, I
 - **Licenza:** Apache License 2.0, repository pubblico
 - **Descrizione breve (GitHub):** *Instant folder and file search for Windows. Type two words, land in the right folder, from any app.*
 
-Stato: 30/12/2026, versione 4. Le tappe da 1 a 4 sono fatte e la prima anteprima pubblica, 0.1.0, è uscita lo stesso giorno (sezione 10). Per riprendere il lavoro: `CLAUDE.md`, nella cartella principale, riassume regole, comandi e prossimi passi.
+Stato: 31/12/2026, versione 5. Le tappe da 1 a 4 sono fatte e la prima anteprima pubblica, 0.1.0, è uscita il 30/12/2026 (sezione 10). La 0.1.1, in preparazione, cambia l'indicizzazione (sezione 5): a tappe, riprendibile, con aggiornamenti mirati e modalità per archivio. Per riprendere il lavoro: `CLAUDE.md`, nella cartella principale, riassume regole, comandi e prossimi passi.
 
 ---
 
@@ -96,10 +96,10 @@ folderleap/
   src/
     FolderLeap.Core/     net10.0          nessuna API Windows
       Search/            indice, ricerca, punteggio, correzione
-      Indexing/          scansione, indice salvato, regola 3, più archivi, aggiornamento
+      Indexing/          scansione a livelli, indice salvato, regola 3, più archivi, aggiornamento mirato, modalità e tempi
       Configuration/     config.json, scorciatoia, log
       Dialogs/           riconoscimento delle finestre Apri/Salva, regole di Invio, procedura
-      Presentation/      righe dei risultati, testi, riga di stato
+      Presentation/      righe dei risultati, testi, riga di stato, testo della diagnostica
       Resources/         testi in inglese e in italiano (.resx)
     FolderLeap.App/      net10.0-windows  finestra, tray, scorciatoia, impostazioni
   tests/
@@ -124,6 +124,7 @@ folderleap/
 ```
 
 - Un eseguibile, istanza singola, icona vicino all'orologio, avvio con Windows (`HKCU\...\Run`, disattivabile).
+- Thread: uno per archivio, che dorme quasi sempre e decide che cosa fare (`IndexService`); durante una scansione, uno che la sorveglia e uno che legge. Le decisioni sui tempi sono funzioni pure dell'orologio (`UpdateSchedule`), provate senza aspettare.
 - Gira come utente normale (`asInvoker`), mai come amministratore.
 - L'indice in memoria è **immutabile**: chi aggiorna ne costruisce uno nuovo e scambia il riferimento in modo atomico. La ricerca non usa mai lock.
 - Codice, commenti e commit in inglese. Interfaccia in **italiano e inglese** tramite file di risorse, secondo la lingua di Windows.
@@ -141,20 +142,23 @@ folderleap/
 | File | Contenuto |
 |---|---|
 | `config.json` | archivi, scorciatoia, intervalli, esclusioni |
-| `index-<id>.bin` | ultimo indice valido di ciascun archivio |
+| `index-<id>.bin` | ultimo indice valido di ciascun archivio: sempre di una scansione completa |
+| `partial-<id>.bin` | prima indicizzazione non ancora finita, per riprenderla (sezione 5) |
+| `scan-state.json` | ora e durata dell'ultima scansione completa di ciascun archivio |
 | `usage.json` | quante volte e quando ogni percorso è stato scelto (tappa 5) |
-| `log.txt` | errori e tempi, a rotazione, **senza nomi di file o cartelle** |
+| `log.txt` | errori e tempi, a rotazione, **senza nomi di file, cartelle o archivi**: gli archivi sono "archive 1", "archive 2", secondo l'ordine nelle Impostazioni |
 
 ### `config.json`
 ```json
 {
   "roots": [
-    { "id": "clienti",  "label": "Clienti",  "path": "G:\\Il mio Drive\\Clienti", "kind": "cloud" },
-    { "id": "progetti", "label": "Progetti", "path": "\\\\nas\\progetti",         "kind": "network" }
+    { "id": "clienti",  "label": "Clienti",  "path": "G:\\Il mio Drive\\Clienti", "kind": "cloud", "update": "automatic" },
+    { "id": "progetti", "label": "Progetti", "path": "\\\\nas\\progetti",         "kind": "network", "update": "daily", "updateTime": "13:00" }
   ],
   "hotkey": "Ctrl+Shift+Space",
   "language": "auto",
   "minScanIntervalMinutes": 5,
+  "folderTimeoutSeconds": 30,
   "excludeNames": ["desktop.ini", "Thumbs.db", "~$*", "*.tmp", ".git", "node_modules",
                    "$RECYCLE.BIN", "System Volume Information"],
   "prefetchMaxMB": 20,
@@ -164,8 +168,11 @@ folderleap/
 - `id`: lettere minuscole, cifre, `-` e `_`, al massimo 40 caratteri. Dà il nome al file dell'indice, quindi non può contenere altro. Lo propone il programma a partire dal nome.
 - `kind`: `local`, `network` o `cloud`. Per ora il programma propone `network` per i percorsi `\\server\...` e `local` per gli altri; `cloud` si imposta a mano. Servirà al precaricamento (6.5).
 - `label`: il nome mostrato, e anche **cercabile**. "progetti rossi contratti" distingue due archivi che contengono entrambi "Rossi". Due archivi non possono avere lo stesso nome.
+- `update`: `automatic` (se manca), `frequent`, `daily` o `manual`: sezione 5, "Modalità di aggiornamento". Un valore sconosciuto vale `automatic`, così un file scritto da una versione più nuova resta leggibile. `updateTime`: ora della scansione giornaliera, `HH:mm`.
+- `folderTimeoutSeconds`: dopo quanti secondi senza ricevere nulla una cartella viene saltata (sezione 5).
+- Un `config.json` della 0.1.0 si legge così com'è: tutti gli archivi risultano in automatico.
 - `excludeNames`: nomi di file o cartelle da ignorare; `*` vale per qualsiasi testo, `?` per un carattere, maiuscole e minuscole sono equivalenti. In una cartella esclusa non si entra.
-- `prefetchMaxMB` e `dropFolder` riguardano la tappa 5. Il programma non li usa ancora, ma li conserva quando salva il file, come ogni altra voce che non conosce.
+- `prefetchMaxMB` e `dropFolder` riguardano la tappa 5. Il programma non li usa ancora, ma li conserva quando salva il file, come ogni altra voce che non conosce, anche dentro un archivio.
 - Gli archivi si aggiungono da una finestra di impostazioni; il file resta modificabile a mano.
 - Due archivi non possono essere uno dentro l'altro: avvisare e rifiutare.
 - Scorciatoia: uno o più tra `Ctrl`, `Alt`, `Shift`, `Win`, più un tasto. `Ctrl+Alt+...` viene rifiutata, perché su molte tastiere, quella italiana compresa, equivale ad AltGr. Se è occupata da un altro programma, avvisare e farne scegliere un'altra.
@@ -198,24 +205,45 @@ L'ultimo caso è stato aggiunto in fase di progetto. Un'unità cloud montata ma 
 Le due scansioni concordanti sono consecutive, quindi distanti almeno quanto l'intervallo tra scansioni. Lo stato in attesa non si salva: dopo un riavvio si riparte dall'indice salvato e servono di nuovo due scansioni.
 
 ### Scansione
-- Una cartella alla volta con `FileSystemEnumerable<T>`, un thread a bassa priorità per archivio. Si leggono solo nome, tipo e attributo di collegamento.
-- **Ordine stabile.** Gli elementi di una cartella sono ordinati per nome e restano vicini; ogni cartella viene dopo la propria cartella superiore. Due scansioni dello stesso contenuto danno lo stesso identico elenco: a parità di punteggio l'ordine dei risultati non cambia da una scansione all'altra, e si riconosce subito se non è cambiato nulla.
+- Una cartella alla volta con `FileSystemEnumerable<T>`. Si leggono solo nome, tipo e attributo di collegamento.
+- **A livelli, dall'alto.** Prima ciò che sta direttamente nell'archivio, poi il secondo livello, e così via (`TreeWalk`): i nomi dei clienti o dei progetti si trovano quasi subito anche in un archivio molto grande.
+- **Ordine stabile, e indipendente dall'ordine di lettura.** L'elenco di un archivio ha sempre la stessa forma: gli elementi di una cartella sono ordinati per nome e restano vicini; ogni cartella viene dopo la propria cartella superiore. L'ordine dipende solo da ciò che l'archivio contiene (`FolderTree`): una scansione a livelli, una scansione interrotta e ripresa, e l'aggiornamento di una sola cartella danno **lo stesso identico elenco** di una scansione fatta tutta di seguito, che è anche l'elenco che produceva la 0.1.0. Quindi a parità di punteggio l'ordine dei risultati non cambia, si riconosce subito se non è cambiato nulla, e i file salvati dalla 0.1.0 restano validi. Aggiungere elementi non cambia mai l'ordine tra quelli che c'erano già.
 - **Ogni padre prima dei suoi figli**: l'algoritmo di ricerca si basa su questo, e la costruzione dell'indice lo verifica.
 - Giunzioni e collegamenti simbolici si elencano ma non si seguono, per evitare cicli.
+- **Strutture senza fine.** Un collegamento che non è marcato come tale (succede con le scorciatoie di alcuni servizi cloud) può riportare a una cartella superiore. Due limiti lo fermano: oltre **100 livelli** di profondità non si entra, e a **5 milioni di elementi** per archivio la scansione smette di aggiungere cartelle. Entrambi i casi vengono contati e compaiono nella scheda Diagnostica.
 - I file nascosti o di sistema non si scartano in base agli attributi: decide solo `excludeNames`, che è visibile e modificabile.
 - Percorsi oltre 260 caratteri: `longPathAware` nel manifest.
 
+### Prima indicizzazione: a tappe, visibile, riprendibile
+Nella 0.1.0 la prima scansione era tutto o niente: finché non finiva non si trovava nulla, e se veniva interrotta (programma chiuso, PC spento, OK nelle Impostazioni) ripartiva da capo. Su un archivio lento poteva non finire mai. Ora:
+
+- **Ciò che è stato trovato si cerca subito.** Durante la prima indicizzazione l'elenco parziale viene messo in uso a intervalli: la prima volta appena letto il primo livello, poi non prima di 1 secondo e non prima di 20 volte il tempo che è servito l'ultima volta (su un archivio enorme ricostruire l'indice costa: resta intorno al 5% del tempo). Una cartella non ancora letta compare come cartella vuota.
+- **L'avanzamento si vede.** La riga di stato della finestra di ricerca dice "Clienti: prima indicizzazione, 48.000 elementi finora, 12 min", e aggiunge "nessuna novità da 3 min" quando da più di 90 secondi non è stata completata la lettura di nessuna cartella. Niente percentuale: il totale non si conosce.
+- **Un'interruzione non fa ripartire da capo.** Il lavoro fatto si salva ogni minuto, e quando il programma si chiude, in `partial-<id>.bin`: elementi trovati e, per ogni cartella, se è ancora da leggere. Al riavvio quell'elenco è cercabile subito e la scansione continua dalle cartelle non lette. Si perde al più la cartella che era in lettura. Un file più vecchio di 30 giorni, o scritto con altre esclusioni, non si usa.
+- **Un indice parziale non viene mai scambiato per uno completo.** Sta in memoria con un contrassegno e su disco in un file diverso, con un'altra sigla (`FLPX`): `index-<id>.bin` contiene solo indici di scansioni complete, e nemmeno la 0.1.0 può leggere un parziale come indice. Un parziale non è mai termine di paragone per la regola 3, non sostituisce mai un indice completo (se esistono entrambi, vale il completo), e sulle sue cartelle non si fanno aggiornamenti mirati.
+- Limite noto: ciò che è cambiato, in una cartella già letta, tra un'interruzione e la ripresa si vede alla scansione completa successiva. La ripresa vale per la prima indicizzazione; una scansione di controllo interrotta riparte da capo la volta dopo, ma nel frattempo l'indice precedente resta in uso.
+
+### Cartelle che non rispondono
+Una chiamata al sistema che non ritorna (un'unità cloud che non risponde) non si può annullare. Per questo la lettura avviene su un thread a parte, a bassa priorità, sorvegliato da un altro:
+
+- se una cartella **non consegna nessun elemento per 30 secondi** (`folderTimeoutSeconds`), viene saltata: il thread fermo si abbandona, e la scansione prosegue con un thread nuovo. Una cartella enorme che continua a consegnare elementi non è bloccata, per quanto ci metta: il tempo si conta dall'ultimo elemento ricevuto;
+- la cartella saltata resta nell'indice con il contenuto che aveva (o vuota, se non era mai stata letta), viene contata tra le "cartelle non leggibili" e **riprovata**: una volta alla fine della stessa scansione, se nel frattempo le chiamate ferme sono tornate, e comunque alla scansione successiva. Ciò che una chiamata abbandonata consegna in ritardo si scarta;
+- **limite ai thread abbandonati: 3 per archivio.** Raggiunto il limite non si legge più nulla da quell'archivio: lo stato diventa "non risponde", ciò che è stato trovato resta cercabile, e ogni minuto si controlla se una chiamata è tornata. Se non torna nessuna, si resta così fino al riavvio del programma: a quel punto le cartelle abbandonate vengono lasciate per ultime, così il resto dell'archivio si completa comunque;
+- i thread abbandonati non tengono in vita il programma: **la chiusura non aspetta** una chiamata ferma.
+
 ### Errori durante la scansione
-Un errore su una cartella non ferma la scansione. Cosa resta dipende dal tipo di errore:
+Un errore su una cartella non ferma la scansione, di qualunque tipo sia: nella 0.1.0 un errore inatteso annullava l'intera scansione, che poi ripartiva e falliva nello stesso punto. Cosa resta dipende dal tipo di errore:
 
 | Errore sulla cartella | Cosa resta nell'indice |
 |---|---|
-| Errore di lettura (rete, dispositivo) | La cartella con **il contenuto che aveva nell'indice precedente** |
+| Errore di lettura (rete, dispositivo), errore inatteso, nessuna risposta | La cartella con **il contenuto che aveva nell'indice precedente** |
 | Accesso negato | La cartella, vuota. Ciò che l'utente non può più vedere non resta (sezione 9) |
 | Cartella sparita nel frattempo | La cartella, vuota; alla scansione successiva sparisce |
 | Errore sulla radice, o radice sparita mentre una cartella dà errore | Nessun risultato: vale la regola 3 |
 
-Nel log finiscono solo i conteggi (cartelle fallite, conservate, negate) e il tipo di errore, mai i nomi. Il contenuto conservato resta finché la cartella non torna leggibile.
+Le cartelle con errore si riprovano una volta alla fine della scansione. Nel log e nella Diagnostica finiscono solo i conteggi e il tipo di errore, mai i nomi. Il contenuto conservato resta finché la cartella non torna leggibile.
+
+**Una scansione che fallisce lo dice.** Se la scansione stessa si interrompe per un errore del programma, lo stato dell'archivio diventa "fallita": la riga di stato dice "l'ultimo controllo si è fermato per un errore. Prossimo tentativo: alle 14:32", e non più "scansione in corso". I tentativi si ripetono dopo 1, 2, 4... minuti, al massimo ogni ora.
 
 ### Più archivi, un solo indice
 Ogni archivio si scansiona, si giudica e si salva per conto suo (`Catalog`). In memoria gli elenchi si accodano in un unico indice: la radice di ciascuno è un nodo con `Parent = -1` e nome uguale a `label`. Il percorso reale si ottiene sostituendo quel nodo con `path`. Un archivio non ancora letto ha comunque il suo nodo, così il nome si trova da subito.
@@ -223,24 +251,55 @@ Ogni archivio si scansiona, si giudica e si salva per conto suo (`Catalog`). In 
 Gli identificativi dei risultati valgono per **una** versione dell'indice. Chi cerca tiene il riferimento alla versione usata finché ha finito.
 
 ### Come resta aggiornato
-1. **All'avvio** carica gli `index-<id>.bin` e si può cercare subito; poi parte una scansione completa di ogni archivio.
-2. **Scansione periodica** con intervallo adattivo per archivio: `max(minScanIntervalMinutes, 20 × durata dell'ultima scansione)`, così non occupa mai più del 5% circa del tempo.
-3. **Contenuto di una cartella:** quando l'utente apre una cartella nei risultati (→), il programma la rilegge al momento. Ciò che si vede dentro è quindi sempre attuale, anche se l'indice non lo è ancora.
-4. **`FileSystemWatcher`** come accelerazione: una notifica di creazione, eliminazione o rinomina **anticipa la scansione completa** di quell'archivio. Gli eventi si raggruppano per 2 secondi. Una scansione da notifica rispetta **lo stesso limite di tempo delle scansioni periodiche**: non parte prima di `max(10 secondi, 20 × durata dell'ultima scansione)` dalla fine della precedente. Si ignorano le notifiche su nomi esclusi e quelle che vengono dalla cartella dei dati di FolderLeap (`%LOCALAPPDATA%\FolderLeap`), quando si trova dentro un archivio: altrimenti ogni scansione, salvando l'indice, provocherebbe la successiva. La cartella resta comunque nell'indice come ogni altra. In caso di errore o overflow del buffer: scansione completa e nuovo watcher.
+Tre cose, dalla più leggera alla più pesante. Le prime due valgono in tutte le modalità tranne "Solo a richiesta".
 
-   Il limite conta soprattutto sugli archivi grandi e sempre in movimento. Provato il 30/12/2026 indicizzando un intero disco di sistema (circa 680.000 elementi, 32 secondi per scansione): con la regola precedente, due volte la durata, il programma passava a scansionare circa un terzo del tempo. Ora, su un archivio così, tra una scansione e l'altra passano almeno 10-11 minuti, e una modifica può comparire nei risultati con quel ritardo; il contenuto di una cartella aperta con → è sempre attuale, e F5 scansiona subito. Dopo una prima scansione più lenta del solito (a freddo), l'attesa si calcola su quella: si corregge da sola alla scansione successiva.
-5. **"Aggiorna ora"** nel menu e con F5.
+1. **Notifiche: si rilegge solo la cartella interessata** (`Catalog.UpdateFolders`). A una notifica di creazione, eliminazione o rinomina (`FileSystemWatcher`) si rilegge la cartella che contiene l'elemento, non l'archivio. Le notifiche si raccolgono per 2 secondi. Una cartella nuova viene letta fino in fondo; se la cartella indicata non esiste più, si rilegge quella superiore. Si ignorano i nomi esclusi e la cartella dei dati di FolderLeap. Se le notifiche si perdono (errore o buffer pieno) si chiede una scansione completa, nei limiti della modalità. Le notifiche si attivano solo dopo che l'archivio ha dimostrato di rispondere.
+2. **Ricerca: si rileggono le prime cartelle trovate.** 0,4 secondi dopo che i risultati sono comparsi, il programma rilegge in background le prime 3 cartelle tra i risultati (per un file, la cartella che lo contiene) e fino a 30 cartelle già note al loro interno. Così un file appena arrivato si trova anche dove le notifiche non arrivano: se Google Drive segnali le modifiche fatte da un altro PC non è noto (sezione 2). La stessa cartella non si rilegge per un'altra ricerca prima di 30 secondi.
+3. **Scansione completa**, come controllo di sicurezza: quando, lo decide la modalità (sotto). È l'unica che può togliere molto dall'indice, perché è l'unica giudicata per intero dalla regola 3.
+
+In più: **il contenuto di una cartella** aperta con → viene sempre letto al momento, in ogni modalità; **F5** e "Aggiorna ora" fanno una scansione completa subito, in ogni modalità.
+
+**Tempo speso.** Rileggere cartelle e ricostruire l'indice ha lo stesso limite delle scansioni: dopo un aggiornamento mirato il successivo non parte prima di 20 volte il tempo che è servito (lettura, nuovo elenco e nuovo indice). Su un archivio piccolo l'attesa è nulla; su un disco intero da 680.000 elementi, dove qualcosa cambia sempre, un aggiornamento dovrebbe costare circa mezzo secondo (stima dal benchmark, non misurata su quel PC) e quindi se ne farebbe al più uno ogni 10 secondi circa. A riposo il programma non fa nulla: un thread per archivio che dorme fino alla prossima scadenza. Dopo un aggiornamento mirato il file dell'indice non si riscrive subito: dopo 5 minuti dalla prima modifica non salvata, e alla chiusura.
+
+**Regola 3 e aggiornamenti mirati.** Un aggiornamento mirato non deve diventare un modo per aggirarla:
+- parte solo da un indice completo, mai durante la prima indicizzazione;
+- se la radice non si legge, non si applica nulla;
+- se la radice risulta **vuota** mentre l'indice ha elementi, non si applica nulla (è l'aspetto di un'unità collegata ma non ancora popolata);
+- una cartella che dà errore o non risponde resta com'è;
+- dall'ultima scansione completa gli aggiornamenti mirati possono togliere, tutti insieme, **al più il 30% degli elementi**: cioè mai più di quanto una sola scansione completa potrebbe togliere venendo accettata. Oltre, la modifica non si applica ("sembrano mancare molti elementi") e decide la scansione completa, con le sue due scansioni concordanti. Le aggiunte non hanno limite.
+
+Un aggiornamento mirato può avvenire mentre una scansione completa è in corso. Se la scansione aveva già letto quella cartella, il suo risultato non contiene la modifica: per questo le cartelle aggiornate nel frattempo vengono rilette una volta a scansione finita.
+
+### Modalità di aggiornamento, per archivio
+Si sceglie nelle Impostazioni, da un elenco già su **Automatico**, con una riga che spiega la scelta. Non è mai una decisione da prendere quando si aggiunge un archivio. In `config.json`: `"update"` e, per la modalità giornaliera, `"updateTime"`.
+
+| Modalità | Scansione completa | Notifiche e ricerca (1 e 2) | Per |
+|---|---|---|---|
+| **Automatico** (`automatic`) | All'avvio del programma, poi dopo `max(minScanIntervalMinutes, 20 × durata dell'ultima)`: circa il 5% del tempo | Sì | Quasi tutti gli archivi |
+| **Frequente** (`frequent`) | All'avvio, poi dopo `max(minScanIntervalMinutes, 3 × durata)`: fino a un quarto del tempo. Una scansione da 40 minuti si ripete ogni 2 ore | Sì | Archivi condivisi che cambiano di continuo |
+| **Una volta al giorno** (`daily`) | Una al giorno all'ora scelta. Se a quell'ora il programma non era in funzione, 5 minuti dopo l'avvio successivo; una sola anche dopo più giorni | Sì | PC lenti, archivi molto grandi |
+| **Solo a richiesta** (`manual`) | Mai da sola | No | Archivi storici |
+
+- La **prima indicizzazione** è automatica in ogni modalità, e viene ritentata finché non è completa (ogni 5 minuti se l'archivio non è raggiungibile).
+- Una scansione chiesta perché le notifiche si sono perse, o perché un aggiornamento mirato è stato trattenuto, rispetta il limite della modalità: non prima di `max(10 secondi, fattore × durata)` dalla fine della precedente. In "Una volta al giorno" non anticipa nulla.
+- Se la regola 3 ha trattenuto l'indice precedente, la scansione che può confermare arriva con l'intervallo di Automatico, anche in "Una volta al giorno".
+- Con una scansione da 40 minuti, in Automatico la successiva arriva dopo oltre 13 ore: è voluto, ed è il motivo per cui esistono i punti 1 e 2 e le altre modalità. Il limite del 5% non si allarga: provato il 30/12/2026 su un disco intero (circa 680.000 elementi, 32 secondi per scansione), con un limite più largo il programma passava un terzo del tempo a scansionare.
+- Accanto a ogni archivio le Impostazioni dicono quanto è aggiornato e quando sarà il prossimo controllo: "Aggiornato 12 min fa, prossimo controllo alle 14:30". Durata e ora dell'ultima scansione completa si salvano in `scan-state.json`, perché il file dell'indice non si riscrive quando non cambia nulla.
+- **OK nelle Impostazioni non fa ripartire l'indicizzazione** se non è cambiato nulla che la riguarda (scorciatoia, lingua, avvio automatico). Un cambio di modalità si applica al volo. Se cambia l'elenco degli archivi, un nome o una cartella, l'indice in memoria si ricompone da ciò che è salvato: gli archivi rimasti uguali non vengono scansionati di nuovo, e una prima indicizzazione in corso riprende da dove era.
 
 Se una scansione trova esattamente gli stessi elementi, l'indice in memoria non si tocca e il file non si riscrive.
 
-Rispetto alla prima stesura, la notifica non fa riscansionare il singolo ramo ma tutto l'archivio. È più semplice, e coerente con il fatto che le notifiche non sono affidabili ovunque (sezione 2). La riscansione per rami conviene solo se la verifica V1 mostra scansioni lunghe: in quel caso si aggiunge.
-
-Non servono strutture incrementali: costruire l'indice in memoria da 100.000 nomi già letti richiede circa 60 ms (sezione 7). Si ricostruisce per intero e si scambia.
+Non servono strutture incrementali: costruire l'indice in memoria da 100.000 nomi già letti richiede circa 60 ms (sezione 7). Si ricostruisce per intero e si scambia; la ricostruzione avviene fuori dal lock che protegge lo stato, quindi chiedere lo stato non aspetta mai. Per un aggiornamento mirato l'elenco diventa un albero e torna elenco: circa 90 ms ogni 500.000 elementi, misurati con il benchmark.
 
 ### `index-<id>.bin`
 Formato binario, little endian: sigla `FLIX`, versione, data della scansione, percorso della radice, numero di elementi; poi per ogni elemento `parent`, `isDir` e nome; in fondo lo SHA-256 di tutto ciò che precede. I nomi sono salvati in UTF-16 così come sono, perché Windows ammette nomi che non sono Unicode valido e in UTF-8 andrebbero persi.
 
 Si scrive su file temporaneo e si sostituisce. Se manca, se sigla, versione, percorso o hash non tornano, o se il contenuto viola una regola dell'indice, il file si ignora senza errori e si riscansiona.
+
+**Il formato è quello della 0.1.0, invariato** (versione 1): chi aggiorna il programma ritrova il proprio indice, e un test lo confronta byte per byte con un file costruito a mano. Contiene sempre e solo l'indice di una scansione completa, più gli aggiornamenti mirati applicati dopo.
+
+### `partial-<id>.bin` e `scan-state.json`
+`partial-<id>.bin` è la prima indicizzazione non ancora finita: stessa struttura dell'indice ma sigla `FLPX`, con in più il tempo già speso, le esclusioni in uso e, per ogni cartella, se è ancora da leggere o se è stata saltata. Si cancella quando l'indicizzazione finisce. `scan-state.json` tiene, per archivio, ora e durata dell'ultima scansione completa.
 
 ---
 
@@ -264,7 +323,8 @@ Una casella e sotto fino a 50 risultati, al centro dello schermo attivo. Si crea
 - Con un solo archivio configurato il suo nome non si mostra.
 - Casella vuota: ultime 10 voci usate (tappa 5).
 - Nessun risultato: si cerca con la correzione e si mostra "Risultati per: rossi contratti".
-- Barra di stato solo quando serve: "Clienti: non raggiungibile, indice di 40 minuti fa".
+- Barra di stato solo quando serve: "Clienti: non raggiungibile, indice di 40 minuti fa", "Clienti: prima indicizzazione, 48.000 elementi finora, 12 min". Un controllo di routine su un archivio già indicizzato non merita una riga.
+- **Risultati che si aggiornano da soli** (prima indicizzazione in corso, cartella riletta): la riga selezionata e tutte quelle sopra non si muovono e non cambiano, e nemmeno la riga sotto il puntatore del mouse; si aggiornano solo le righe più in basso. Se non è cambiato nulla non si ridisegna nulla. Invio agisce sempre sulla voce che l'utente ha visto selezionata. Le righe che compaiono da sole in una lista vuota non vengono selezionate dal programma: il primo Invio seleziona la prima, il secondo agisce. Durante un clic o un trascinamento l'aggiornamento aspetta. La regola è in Core (`ResultRefresh.Merge`).
 - Lista virtuale, supporto a schermi con scale diverse (`PerMonitorV2`), tema chiaro e scuro.
 
 ### 6.2 Tasti
@@ -499,6 +559,8 @@ Obiettivi da verificare, non misure.
 
 ## 9. Sicurezza e privacy
 - Nessuna connessione di rete propria, nessuna telemetria. L'indice contiene nomi di file e cartelle e resta nel profilo dell'utente.
+- **Diagnostica.** La scheda Diagnostica delle Impostazioni mostra lo stato di ogni archivio e le ultime righe del log; "Copia tutto" mette negli appunti lo stesso testo **senza nomi di archivi, cartelle o file e senza percorsi**: solo numeri, tempi, stati e tipi di errore. Gli archivi vi compaiono come "Archive 1", "Archive 2"; il nome dato dall'utente si vede solo sullo schermo. Il testo è in inglese, come il log. Non viene inviato da nessuna parte: lo manda l'utente, se vuole.
+- Nel log gli archivi sono indicati per numero: l'identificativo deriva dal nome scelto dall'utente, quindi è un nome.
 - Sola lettura sugli archivi; si scrive solo in `%LOCALAPPDATA%\FolderLeap`, nella cartella di appoggio e nella chiave di avvio.
 - Delle finestre degli altri programmi si leggono solo la struttura (classi e identificativi dei controlli) e, per le finestre dei file, il testo della casella del nome e della barra dell'indirizzo. Non si registra nulla di ciò che si legge; nel log finiscono solo il tipo di finestra e l'esito. Nessun tasto viene intercettato o simulato.
 - Valgono i permessi di Windows e del servizio cloud: ciò che l'utente non può vedere non entra nel suo indice.
@@ -515,6 +577,7 @@ Obiettivi da verificare, non misure.
 | 2 | Scansione, più archivi, indice salvato, aggiornamento | Scollegando un archivio il suo indice resta e gli altri continuano ad aggiornarsi | **Fatta e provata** (Linux, con cartelle temporanee). Da ripetere su Windows e su archivi veri |
 | 3 | Finestra, tray, scorciatoia, impostazioni, apertura in Esplora risorse, copia | **Prima versione usabile: farla provare qui** | **Compilata e avviata su Windows** dal titolare il 30/12/2026 (SDK 10.0.405): funziona, la ricerca è veloce. I controlli di `docs/testing.md` non sono ancora stati riportati uno per uno |
 | 4 | Trascinamento e aggancio Apri/Salva | Tabella di compatibilità compilata; il nome proposto in Salva non cambia mai | **Fatta** (30/12/2026). Finestre Apri, finestre Salva e trascinamento funzionano su Windows 11: la prova automatica passa e il titolare le ha provate a mano. Resta da compilare la tabella di compatibilità, programma per programma |
+| 2 bis | Indicizzazione a tappe e riprendibile, avanzamento visibile, diagnostica, cartelle che non rispondono, aggiornamenti mirati, modalità per archivio (versione 0.1.1) | Su un archivio lento si cerca durante la prima indicizzazione, e dopo un'interruzione non si riparte da capo | **Scritta e provata in automatico** (31/12/2026): test di Core su Linux e su Windows (CI), dove passano anche compilazione dell'App, installer, finestre vere e avvio con un file nuovo raccolto rileggendo la sua cartella. **Nessuna persona ha ancora provato l'App**: i controlli sono in `docs/testing.md`, sezione 6 bis. Mai provata su Google Drive |
 | 5 | Uso recente, precaricamento, cartella di appoggio | Obiettivi della sezione 8 misurati su un PC reale | Da fare |
 | 6 | Distribuzione: installer, firma, aggiornamenti, README | Installazione pulita su un PC senza strumenti di sviluppo | **Iniziata.** Anteprima 0.1.0 pubblicata il 30/12/2026 come pre-release, con installer, zip e impronte creati sul PC del titolare da `build/package.ps1`. CI su GitHub passa per intero dal 31/12/2026; il flusso di rilascio non è ancora mai stato eseguito, vedi `docs/releasing.md`. Installazione e disinstallazione sono state provate sullo stesso PC e funzionano. Mancano: la stessa prova su un PC senza strumenti di sviluppo, firma del codice, aggiornamenti automatici |
 
