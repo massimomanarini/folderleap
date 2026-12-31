@@ -15,7 +15,16 @@ static class LiveBench
 {
     /// <summary>Answers for the folders it was told about, and for every other folder from a list of the whole archive.</summary>
     sealed class Disk(string rootPath) : IDirectoryLister
+#if !BEFORE
+        , IVolumeInfo
+#endif
     {
+        /// <summary>A pause of one millisecond every this many folders read, to make a complete scan last as on a real disk; 0: none.</summary>
+        public int PauseEvery;
+#if !BEFORE
+        public VolumeFacts? Describe(string path) => new("Fixed", "NTFS");
+#endif
+
         readonly Dictionary<string, List<DirectoryItem>> _folders = new(StringComparer.Ordinal);
         public RootSnapshot? Everything;
         public long Listed;
@@ -34,7 +43,8 @@ static class LiveBench
 
         public IEnumerable<DirectoryItem> List(string path)
         {
-            Interlocked.Increment(ref Listed);
+            long n = Interlocked.Increment(ref Listed);
+            if (PauseEvery > 0 && n % PauseEvery == 0) Thread.Sleep(1);
             lock (_folders)
                 if (_folders.TryGetValue(path, out var items)) return items.ToArray();
             if (Everything is null) throw new DirectoryNotFoundException();
@@ -143,7 +153,8 @@ static class LiveBench
         GC.KeepAlive(catalog);
     }
 
-    public static void Run(List<string> names, List<int> parents, List<bool> isDir, string[] queries, int secondsClosed, int secondsOpen, bool withScan, string? prepare = null)
+    public static void Run(List<string> names, List<int> parents, List<bool> isDir, string[] queries, int secondsClosed, int secondsOpen, bool withScan, string? prepare = null,
+        int secondsWithScans = 0)
     {
 #if BEFORE
         const string version = "0.1.1";
@@ -153,6 +164,13 @@ static class LiveBench
         string data = Path.Combine(Path.GetTempPath(), "folderleap-bench-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(data);
         string rootPath = OperatingSystem.IsWindows() ? @"B:\bench" : "/bench";
+        if (secondsWithScans > 0)
+        {
+            // A real, empty folder: notifications can be asked for it, as on a real disk. What is in the archive stays made up.
+            // Not inside the data folder: the program ignores what happens there.
+            rootPath = data + "-disk";
+            Directory.CreateDirectory(rootPath);
+        }
         try
         {
             // The archive on disk, as the program saved it. The first entry is the made-up root: it becomes the archive folder.
@@ -353,13 +371,93 @@ static class LiveBench
                 Console.WriteLine($"  one complete scan (disk in memory): {scan.Ms:F0} ms, {cpuSeconds:F2} s of processor, {scan.AllocatedMb:F0} MB allocated ({outcome})");
             }
 
-            if (secondsOpen > 0) Steady(catalog, root, disk, hotPaths, secondsClosed, secondsOpen);
+            if (secondsWithScans > 0) SteadyWithScans(catalog, root, disk, hotPaths, secondsWithScans, leafFolders.Count + topFolders.Count);
+            else if (secondsOpen > 0) Steady(catalog, root, disk, hotPaths, secondsClosed, secondsOpen);
             GC.KeepAlive(catalog);
         }
         finally
         {
             try { Directory.Delete(data, recursive: true); } catch (IOException) { }
+            try { if (Directory.Exists(data + "-disk")) Directory.Delete(data + "-disk", recursive: true); } catch (IOException) { }
         }
+    }
+
+    /// <summary>
+    /// As <see cref="Steady"/>, with the search window closed and complete scans at the times the program
+    /// chooses. A complete scan is made to last about 32 seconds, as measured on a real system disk of
+    /// 680,000 entries: the schedule depends on that duration. The time is spent waiting, as on a disk.
+    /// </summary>
+    static void SteadyWithScans(Catalog catalog, RootConfig root, Disk disk, List<string> hotPaths, int seconds, int folders)
+    {
+        int scans = 0;
+        void Log(string line)
+        {
+            if (line.Contains("check started", StringComparison.Ordinal)) Interlocked.Increment(ref scans);
+        }
+        // The catalog was made without a log: count scans from the status instead.
+        disk.PauseEvery = Math.Max(1, folders / 29000);
+        var one = Stopwatch.StartNew();
+        using (var before = Process.GetCurrentProcess())
+        {
+            var cpu0 = before.TotalProcessorTime;
+            long allocated0 = GC.GetTotalAllocatedBytes(true);
+            var outcome = catalog.Scan("bench");
+            before.Refresh();
+            Console.WriteLine($"  one complete scan made to last as on a real disk: {one.Elapsed.TotalSeconds:F0} s, {(before.TotalProcessorTime - cpu0).TotalSeconds:F2} s of processor, " +
+                              $"{Mb(GC.GetTotalAllocatedBytes(true) - allocated0):F0} MB allocated ({outcome})");
+        }
+        var options = new IndexServiceOptions();        // everything as in the program
+        using var service = new IndexService(catalog, [root], new NameFilter(AppConfig.DefaultExcludeNames), options, Log, null, atProgramStart: false);
+        service.Start();
+        using var stop = new CancellationTokenSource();
+        var generator = new Thread(() =>
+        {
+            var random = new Random(9);
+            long n = 0;
+            while (!stop.IsCancellationRequested)
+            {
+                string folder = hotPaths[random.Next(hotPaths.Count)];
+                var items = new List<DirectoryItem>(disk.Get(folder));
+                string name = $"temporaneo {n++}.dat";
+                int at = items.FindIndex(i => i.Name.StartsWith("temporaneo ", StringComparison.Ordinal));
+                if (at >= 0) items[at] = new DirectoryItem(name, false, false);
+                else items.Add(new DirectoryItem(name, false, false));
+                disk.Set(folder, items);
+                service.ReportChange("bench", Path.Join(folder, name));
+                Thread.Sleep(50);
+            }
+        })
+        { IsBackground = true };
+        generator.Start();
+        Thread.Sleep(3000);
+        GC.Collect();
+        using var process = Process.GetCurrentProcess();
+        var cpu = process.TotalProcessorTime;
+        long allocated = GC.GetTotalAllocatedBytes(true);
+        var first = service.GetStatuses()[0];
+        DateTime started = DateTime.UtcNow;
+        int completed = 0;
+        DateTime? lastIndexTime = first.IndexTimeUtc;
+        while ((DateTime.UtcNow - started).TotalSeconds < seconds)
+        {
+            Thread.Sleep(1000);
+            var now = service.GetStatuses()[0];
+            if (now.IndexTimeUtc != lastIndexTime) { completed++; lastIndexTime = now.IndexTimeUtc; }
+        }
+        process.Refresh();
+        var last = service.GetStatuses()[0];
+        double hours = seconds / 3600.0;
+        double cpuSeconds = (process.TotalProcessorTime - cpu).TotalSeconds;
+        Console.WriteLine($"  steady state with complete scans, search window closed, {seconds} s measured: processor {cpuSeconds / seconds * 100:F2}% of one core " +
+                          $"({cpuSeconds / hours:F0} s per hour), allocated {Mb(GC.GetTotalAllocatedBytes(true) - allocated) / hours / 1024:F2} GB per hour, " +
+                          $"{completed} complete scans ended ({completed / hours:F1} per hour), {(last.FolderUpdates - first.FolderUpdates) / hours:F0} updates per hour, " +
+                          $"next complete scan in {(last.NextCheckUtc is DateTime next ? (next - DateTime.UtcNow).TotalMinutes : double.NaN):F0} min"
+#if !BEFORE
+                          + $", notifications relied on: {last.NotificationsTrusted} ({last.TrustReason})"
+#endif
+                          );
+        stop.Cancel();
+        generator.Join();
     }
 
     /// <summary>

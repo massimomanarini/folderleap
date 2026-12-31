@@ -74,7 +74,10 @@ foreach (var (clients, filesFactor) in sizes)
 
     if (live)
     {
-        LiveBench.Run(names, parents, isDir, queries, numbers.Length > 0 ? numbers[0] : 0, numbers.Length > 1 ? numbers[1] : 0, !args.Contains("noscan"), prepare);
+        // "scans 1500": the steady state with complete scans at their real times, for that many seconds.
+        int withScans = Array.IndexOf(args, "scans") is >= 0 and var at && at + 1 < args.Length ? int.Parse(args[at + 1]) : 0;
+        LiveBench.Run(names, parents, isDir, queries, withScans > 0 ? 0 : numbers.Length > 0 ? numbers[0] : 0, withScans > 0 ? 0 : numbers.Length > 1 ? numbers[1] : 0,
+            !args.Contains("noscan"), prepare, withScans);
         continue;
     }
 

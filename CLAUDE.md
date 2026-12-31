@@ -66,6 +66,7 @@ Per creare installer e zip: `docs/releasing.md`, "Compilare l'installer a mano".
 - I nomi sono tenuti in UTF-8, con i surrogati spaiati scritti come tre byte (`EntryText`): un `Encoding.UTF8` normale li perderebbe, e quel nome serve per aprire il file. Il file dell'indice resta in UTF-16.
 - `index-<id>.bin` non si riscrive a ogni modifica: ciò che cambia va in `changes-<id>.bin`, legato al file dell'indice dal suo SHA-256. Un test che vuole "ciò che è salvato" deve caricare entrambi (un nuovo `Catalog` e `LoadSaved`).
 - A finestra chiusa le modifiche si raccolgono e si leggono dopo `updateWhenClosedSeconds` (180): un test o una prova automatica che crea un file e aspetta di vederlo deve aprire la finestra (`SetAttention(true)`) o accorciare quel tempo, come fa `build/smoke-test-app.ps1`.
+- La fiducia nelle notifiche (`NotificationTrust`) si decide su ciò che Windows dice dell'unità, **non su `kind`**: un'unità cloud con una lettera risulta `local`. E la domanda all'unità si fa solo sul thread di lettura di una scansione, mai altrove.
 - L'elenco delle cartelle proposte da lasciare fuori (`SuggestedExclusions`) contiene solo posizioni di Windows: nessun nome di programma (regola 6). Va tenuto uguale alla tabella in `docs/spec.md`.
 
 ## Stato al 31/12/2026
@@ -78,6 +79,7 @@ La **0.1.2** cambia il modo in cui l'indice resta aggiornato (`docs/spec.md`, se
 - l'indice di un archivio ha una parte grande che non si tocca e una piccola con ciò che è cambiato: un file nuovo costa quanto la sua cartella, non quanto l'archivio; le due parti si riuniscono di rado;
 - ciò che cambia si salva in `changes-<id>.bin`; `index-<id>.bin` resta nel formato della 0.1.0 e non si riscrive a ogni modifica;
 - a finestra di ricerca chiusa le cartelle cambiate si raccolgono e si leggono ogni tre minuti, o appena si preme la scorciatoia;
+- in Automatico, dove le notifiche sono affidabili (disco fisso NTFS o ReFS, notifiche attive, nulla perso) la scansione completa arriva ogni 6 ore invece che entro il 5% del tempo; all'avvio parte dopo due minuti;
 - cartelle lasciate fuori per archivio (`excludeFolders`), con le cartelle di sistema e temporanee proposte per un disco intero e una scheda Esclusioni nelle Impostazioni;
 - nomi in forma compatta e ricerca con cartelle e file separati: circa metà della memoria, ricerche di più parole molto più veloci.
 
@@ -89,7 +91,7 @@ La **0.1.2** cambia il modo in cui l'indice resta aggiornato (`docs/spec.md`, se
 - la 0.1.1 e la 0.1.2 su Google Drive in streaming, e sul PC lento che ha fatto nascere la 0.1.1;
 - se Google Drive segnala le modifiche fatte da un altro PC (`docs/testing.md`, controllo 111);
 - una cartella che davvero non risponde mai: solo simulata nei test;
-- quanto consuma davvero il programma a finestra chiusa su un disco di sistema, e quante volte al giorno riunisce le due parti dell'indice (controlli 130-136): il limite e l'ora di attesa tra due riunioni sono scelti sui numeri del benchmark;
+- quanto consuma davvero il programma a finestra chiusa su un disco di sistema, quante scansioni complete fa in un'ora (controlli 153-154) e quante volte al giorno riunisce le due parti dell'indice (controlli 130-136): il limite e l'ora di attesa tra due riunioni sono scelti sui numeri del benchmark;
 - la memoria del programma intero su Windows, con la finestra e l'icona (controllo 139): il benchmark misura un processo con il solo archivio;
 - se l'elenco delle cartelle proposte da lasciare fuori è quello giusto su PC veri, e se i testi della scheda Esclusioni si capiscono;
 - installazione su un PC senza .NET; aggiornamento dalla 0.1.0 e dalla 0.1.1 alla 0.1.2, e ritorno alla 0.1.1;
@@ -110,11 +112,11 @@ La **0.1.2** cambia il modo in cui l'indice resta aggiornato (`docs/spec.md`, se
 5. finestre di scelta cartella attraverso la barra dell'indirizzo: prima si guarda l'esito dell'esperimento in `DialogCheck`.
 
 Rimasto fuori dalla 0.1.2, da valutare con i dati dei PC veri:
-- **le scansioni complete** sono rimaste com'erano: in Automatico circa il 5% del tempo, e costruiscono ogni volta l'albero intero dell'archivio (memoria passeggera pari a circa due volte l'indice). Dopo la 0.1.2 sono la voce più grande del consumo a regime su un disco intero. Da valutare: farle più rade quando le notifiche funzionano, e confrontarle con l'indice cartella per cartella senza costruire l'albero;
+- **una scansione completa** costruisce ancora l'albero intero dell'archivio (memoria passeggera pari a circa due volte l'indice). È diventata rara dove le notifiche sono affidabili, ma dove non lo sono (cloud in streaming, rete) resta al 5% del tempo. Da fare: confrontarla con l'indice cartella per cartella senza costruire l'albero. Non è semplice oggi: `TreeWalk` scrive in un `FolderTree`, e un albero sopra l'indice che legge tutte le cartelle finisce per caricarlo tutto;
+- se "disco fisso NTFS o ReFS" è la regola giusta per fidarsi delle notifiche: decisa a tavolino, da confrontare con ciò che la Diagnostica riferisce sui PC veri (controllo 155), in particolare per Google Drive in streaming e in copia locale;
 - riprendere dopo un'interruzione anche una scansione di controllo; più thread di lettura per gli archivi lenti;
 - più thread per la ricerca: solo oltre il milione di elementi e per le ricerche di una lettera (`docs/spec.md`, sezione 7);
 - l'elenco delle parole per la correzione è ancora un dizionario di stringhe: da misurare su un disco vero;
-- una cartella spostata via e sostituita da un'altra con lo stesso nome, senza notifiche dall'interno, può tenere il contenuto vecchio fino alla scansione completa (limite noto, già della 0.1.1).
 
 **Distribuzione:** firma del codice (da valutare SignPath Foundation), pubblicazione su winget, aggiornamenti.
 

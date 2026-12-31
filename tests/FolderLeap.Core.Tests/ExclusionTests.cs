@@ -169,7 +169,7 @@ public static class ExclusionTests
             UiText.SetLanguage("en");
             string offer = ExclusionText.Offer([@"Windows\Temp", @"Users\*\AppData\Local"]);
             Check.True(offer.StartsWith("This archive holds 2 ", StringComparison.Ordinal) && offer.Contains("installed for one user", StringComparison.Ordinal), "what is offered and what is lost");
-            Check.True(offer.EndsWith(@"Windows\Temp" + Environment.NewLine + @"Users\*\AppData\Local", StringComparison.Ordinal), "the folders are listed before the user accepts");
+            Check.True(offer.EndsWith(Environment.NewLine + @"Windows\Temp,   Users\*\AppData\Local", StringComparison.Ordinal), "the folders are listed before the user accepts");
             Check.Equal("", ExclusionText.Offer([]));
             var root = new RootConfig { Label = "A", Path = "x" };
             Check.Equal("", ExclusionText.Note(root, 0));

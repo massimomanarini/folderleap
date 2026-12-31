@@ -292,7 +292,7 @@ Con la cartella `FolderLeapProva` della sezione 6.
 | 117 | "Una volta al giorno" con l'ora due minuti più avanti, OK. Riaprire le Impostazioni | "prossimo controllo alle" con quell'ora. A quell'ora nel log compare `check started`; dopo, "prossimo controllo domani alle …" |
 | 118 | "Una volta al giorno" con l'ora due minuti più avanti; uscire dal programma, aspettare che l'ora passi, riavviare | Il controllo perso parte **cinque minuti dopo l'avvio** (nelle Impostazioni si legge l'ora), non subito e non domani |
 | 119 | "Frequente", OK | "prossimo controllo" entro pochi minuti, su un archivio piccolo |
-| 120 | Rimettere "Automatico". Uscire e riavviare il programma | All'avvio nel log compare `check started` per quell'archivio: in automatico si controlla a ogni avvio |
+| 120 | Rimettere "Automatico". Uscire e riavviare il programma | **Due minuti dopo l'avvio** (dalla 0.1.2; prima subito) nel log compare `check started` per quell'archivio: in automatico si controlla a ogni avvio |
 
 ### Diagnostica
 
@@ -337,6 +337,16 @@ Serve l'intero disco `C:\` tra gli archivi. Dove si parla di "Diagnostica" si in
 | 133 | Con la finestra aperta su una ricerca, creare un altro file che corrisponde | Compare da solo entro 2-3 secondi, sotto la riga selezionata, senza spostarla (regola della sezione 6.1 della specifica) |
 | 134 | Diagnostica con la finestra di ricerca chiusa da qualche minuto: riga `change notifications` | `folders waiting` può essere maggiore di zero: sono le cartelle raccolte, in attesa di essere lette insieme. Dopo aver aperto e chiuso la ricerca torna a zero |
 
+### Scansioni complete rare
+
+| # | Cosa fare | Risultato atteso |
+|---|---|---|
+| 153 | Con `C:\` in Automatico, dopo la scansione che parte due minuti dopo l'avvio: Diagnostica | Per quell'archivio: `complete scans: rare, as a safety check, every 6 hours or more; change notifications relied on: yes (fixed drive, NTFS)`, e `next complete scan` tra circa sei ore. Nelle Impostazioni, sotto l'archivio: "prossimo controllo alle …" con la stessa ora |
+| 154 | Lasciare il PC acceso un'ora e contare nel log le righe `check started` di `C:\` | **Una sola**, quella dell'avvio. Con la 0.1.1 sullo stesso disco erano cinque o sei all'ora |
+| 155 | Con un archivio su **Google Drive in streaming** (o una chiavetta, o un disco di rete): Diagnostica | `within about 5% of the time; change notifications relied on: no (…)`, con il motivo: il tipo di unità o il file system. Annotare la riga: dice che cosa Windows riferisce di quell'unità, e serve a capire se la regola è giusta |
+| 156 | Spostare una cartella con delle sottocartelle fuori da `C:\` (per esempio su una chiavetta), poi spostare al suo posto un'altra cartella con lo stesso nome e sottocartelle con gli stessi nomi ma altri file. Aprire la ricerca e cercare un file della vecchia e uno della nuova | Quello della nuova si trova, quello della vecchia **no** |
+| 157 | Mettere il PC in sospensione per qualche minuto, riattivarlo, creare un file e cercarlo | Si trova come sempre. Nella Diagnostica `change notifications: on` e la fiducia è ancora `yes`. Se invece è `no`, annotare il motivo scritto tra parentesi |
+
 ### Un file nuovo non fa rifare l'indice
 
 | # | Cosa fare | Risultato atteso |
@@ -358,7 +368,7 @@ Serve l'intero disco `C:\` tra gli archivi. Dove si parla di "Diagnostica" si in
 | # | Cosa fare | Risultato atteso |
 |---|---|---|
 | 141 | Impostazioni, selezionare l'archivio `C:\` che c'era già | Sotto l'archivio una riga dice che alcune cartelle di sistema e temporanee **si possono** lasciare fuori. **Nessuna è stata lasciata fuori da sola**: nella scheda Esclusioni la casella delle cartelle di quell'archivio è vuota |
-| 142 | Scheda Esclusioni | In alto i nomi lasciati fuori da tutti gli archivi, uno per riga (`desktop.ini`, `~$*`, …). Sotto, l'archivio e le sue cartelle. Una riga dice quante cartelle di sistema contiene, con il pulsante "Lasciale fuori" |
+| 142 | Scheda Esclusioni | In alto i nomi lasciati fuori da tutti gli archivi, uno per riga (`desktop.ini`, `~$*`, …). Sotto, l'archivio e le sue cartelle. Un testo dice quante cartelle di sistema contiene, avverte che in `AppData\Local` stanno anche i programmi installati per un solo utente, e **le elenca tutte**; sotto c'è il pulsante "Lasciale fuori". Si legge tutto senza che il testo esca dalla finestra? |
 | 143 | Premere "Lasciale fuori" | La casella si riempie: `Windows\Temp`, `Users\*\AppData\Local`, e le altre. Il pulsante sparisce. I testi si capiscono senza spiegazioni? Annotare ciò che non è chiaro |
 | 144 | OK. Aprire la ricerca e cercare qualcosa che sta solo in `AppData\Local` (per esempio `INetCache`) | **Non si trova più, da subito**, senza aspettare una scansione. In basso **non** compare "sembrano mancare molti elementi": gli elementi tolti da un'esclusione appena scelta non sono un calo sospetto. Nel log: `N entries left out by the exclusions in use now`, poi `check started` |
 | 145 | Annotare quanti elementi ha ora l'archivio (Diagnostica) rispetto a prima | È la misura di quanto rumore c'era: ci si aspetta una riduzione sensibile |
