@@ -629,7 +629,7 @@ A un milione di elementi il processo intero usa circa 145 byte per elemento cont
 
 **Avvio dall'indice salvato**: 1,0 s e 155 MB passeggeri a 1.302.000 elementi (prima 1,1 s e 432 MB); 2,0 s e 583 MB a 4.899.000 (prima 3,8 s e 1.623 MB).
 
-**A regime, su un disco occupato.** Un milione di elementi; venti volte al secondo un file cambia nome in una di trecento cartelle, senza sosta; nessuna scansione completa, per vedere il solo costo di seguire le modifiche. I numeri comprendono il lavoro di chi produce le modifiche, uguale nei tre casi.
+**A regime, su un disco occupato: prima il solo costo di seguire le modifiche.** Un milione di elementi; venti volte al secondo un file cambia nome in una di trecento cartelle, senza sosta; **nessuna scansione completa**. I numeri comprendono il lavoro di chi produce le modifiche, uguale nei tre casi. **Non sono il costo intero**: quello è nella tabella successiva.
 
 | | Processore (di un core) | Memoria passeggera per ora | Aggiornamenti per ora | Cartelle lette per ora |
 |---|---|---|---|---|
@@ -639,7 +639,16 @@ A un milione di elementi il processo intero usa circa 145 byte per elemento cont
 
 In nessuno dei due casi della 0.1.2 le due parti dell'indice sono state riunite: la parte piccola si è fermata intorno a 10.000 elementi, cioè il contenuto delle trecento cartelle. A finestra aperta gli aggiornamenti sono più frequenti di prima (uno ogni due secondi invece di uno ogni dieci) perché ognuno costa così poco che il limite del 5% non li trattiene più.
 
-**Una scansione completa** (disco in memoria, quindi solo il lavoro del programma): a 1.302.000 elementi circa 1,0 s e 195 MB passeggeri, prima circa 1,0 s e 215 MB; a 103.000 elementi 0,23-0,37 s contro 0,19-0,26. **Non è migliorata**, e sulle misure piccole è un poco più lenta: costruisce ancora l'albero intero dell'archivio, e lo confronta con l'indice in forma compatta. Dopo questa versione è la voce più grande del consumo a regime; su un disco vero il suo tempo è quasi tutto lettura del disco (32 secondi sul disco da 680.000 elementi del 30/12/2026).
+**A regime, con le scansioni complete ai loro tempi veri.** Stesso disco e stesse modifiche, finestra chiusa, 25 minuti misurati, con il calendario che il programma sceglie da solo. Ipotesi: una scansione completa è fatta durare 42 secondi, quasi tutti di attesa come su un disco vero (sul disco da 680.000 elementi del titolare ne dura 32); l'unità si presenta come disco fisso NTFS con le notifiche attive.
+
+| | Processore (di un core) | Memoria passeggera per ora | Scansioni complete | Tempo passato a leggere tutto il disco |
+|---|---|---|---|---|
+| 0.1.1 | 5,0% | 69 GB | una ogni 14,7 minuti (una nei 25 minuti misurati) | 4,8% |
+| 0.1.2 | 0,18% | 0,18 GB | nessuna nei 25 minuti: la successiva dopo 6 ore | 0,2% |
+
+Per la 0.1.2 nessuna scansione cade nel tempo misurato, quindi va aggiunta a mano: una scansione costa qui 2,1 secondi di processore e 150 MB passeggeri, e una ogni 6 ore sposta il totale di un centesimo di punto. A queste si aggiunge **una scansione per ogni avvio del programma**. Con la scansione da 32 secondi del disco vero la 0.1.1 ne farebbe una ogni 11 minuti, la 0.1.2 quattro al giorno più quella dell'avvio. **Ciò che il benchmark non può dire**: quanto processore costa una scansione su un disco vero (qui il disco è in memoria: su Windows l'elenco delle cartelle ha un costo suo), e quanto spesso sui PC veri la fiducia nelle notifiche cade e riporta il calendario al 5%. Dove le notifiche non sono affidabili (cloud in streaming, rete, unità rimovibili) le scansioni restano com'erano, e il costo è quello della prima riga per la parte delle scansioni.
+
+**Una scansione completa** (disco in memoria, quindi solo il lavoro del programma): a 1.302.000 elementi circa 1,0 s e 195 MB passeggeri, prima circa 1,0 s e 215 MB; a 103.000 elementi 0,23-0,37 s contro 0,19-0,26. **Non è migliorata**, e sulle misure piccole è un poco più lenta: costruisce ancora l'albero intero dell'archivio, e lo confronta con l'indice in forma compatta. È diventata rara dove le notifiche sono affidabili (sezione 5, "Modalità di aggiornamento"), non più leggera; su un disco vero il suo tempo è quasi tutto lettura del disco (32 secondi sul disco da 680.000 elementi del 30/12/2026).
 
 Da qui le scelte: **niente SQLite, niente indice a trigrammi, ricerca su un solo thread** ("Valutato e lasciato com'è", più sotto). Il limite indicato agli utenti resta "circa un milione di elementi in totale": oltre, le ricerche di una sola lettera superano i 100 ms e la memoria i 400 MB.
 
