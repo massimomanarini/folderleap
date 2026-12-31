@@ -156,6 +156,17 @@ public static class ExclusionText
         !string.IsNullOrWhiteSpace(folder) && !folder.Contains(':') && !folder.TrimStart().StartsWith(@"\\", StringComparison.Ordinal);
 
     /// <summary>
+    /// What Settings says next to the button that leaves the proposed folders out: how many they are and,
+    /// one per line, which ones, so that the user sees them before accepting. Empty when there are none.
+    /// </summary>
+    public static string Offer(IReadOnlyList<string> notLeftOutYet)
+    {
+        ArgumentNullException.ThrowIfNull(notLeftOutYet);
+        if (notLeftOutYet.Count == 0) return "";
+        return UiText.Format("Excl.Suggest", notLeftOutYet.Count) + Environment.NewLine + string.Join(Environment.NewLine, notLeftOutYet);
+    }
+
+    /// <summary>
     /// The line Settings shows under an archive: how many of its folders are left out, or that some could
     /// be. Empty when there is nothing to say.
     /// </summary>

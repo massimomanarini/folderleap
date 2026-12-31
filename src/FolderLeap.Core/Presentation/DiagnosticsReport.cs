@@ -71,6 +71,7 @@ public static class DiagnosticsReport
                 : due <= utcNow ? "now"
                 : string.Create(c, $"{TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(due, DateTimeKind.Utc), zone):yyyy-MM-dd HH:mm} (in {Span(due - utcNow)})");
             text.AppendLine(c, $"  next complete scan: {next}");
+            text.AppendLine(c, $"  complete scans: {Schedule(s)}");
             text.AppendLine(c, $"  folders not read: error {s.FailedDirectories - s.TimedOutDirectories}, no answer {s.TimedOutDirectories}, " +
                                $"not permitted {s.DeniedDirectories}, too deep {s.TooDeepDirectories}; entry limit reached: {YesNo(s.LimitReached)}");
             if (s.ErrorKinds.Length > 0) text.AppendLine(c, $"  errors: {s.ErrorKinds}");
@@ -110,6 +111,20 @@ public static class DiagnosticsReport
         RootState.Failed => "last scan ended with an error",
         _ => s.State.ToString(),
     };
+
+    /// <summary>Which schedule of complete scans applies to an archive, and why.</summary>
+    static string Schedule(RootStatus s)
+    {
+        string trust = $"change notifications relied on: {YesNo(s.NotificationsTrusted)} ({(s.TrustReason.Length == 0 ? "not known" : s.TrustReason)})";
+        return s.Mode switch
+        {
+            UpdateMode.Manual => "only on request",
+            UpdateMode.Daily => "once a day; " + trust,
+            UpdateMode.Frequent => "frequent, up to a quarter of the time; " + trust,
+            _ when s.NotificationsTrusted => "rare, as a safety check, every 6 hours or more; " + trust,
+            _ => "within about 5% of the time; " + trust,
+        };
+    }
 
     static string YesNo(bool value) => value ? "yes" : "no";
 

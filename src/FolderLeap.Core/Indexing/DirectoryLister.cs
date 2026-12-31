@@ -20,12 +20,41 @@ public interface IDirectoryLister
     IEnumerable<DirectoryItem> List(string path);
 }
 
+/// <summary>What kind of drive a folder is on, as the system reports it: for example "Fixed" and "NTFS".</summary>
+public sealed record VolumeFacts(string DriveType, string Format);
+
+/// <summary>
+/// A lister that can also say what kind of drive a folder is on. Asking can block like any other call
+/// to a drive: it is done only on the thread that reads folders, which can be left behind.
+/// </summary>
+public interface IVolumeInfo
+{
+    /// <summary>Null when it cannot be known.</summary>
+    VolumeFacts? Describe(string path);
+}
+
 /// <summary>
 /// Lists folders through the file system enumeration API. It only reads directory entries:
 /// no file is ever opened, so nothing is downloaded from a cloud archive.
 /// </summary>
-public sealed class FileSystemLister : IDirectoryLister
+public sealed class FileSystemLister : IDirectoryLister, IVolumeInfo
 {
+    public VolumeFacts? Describe(string path)
+    {
+        try
+        {
+            string? root = Path.GetPathRoot(Path.GetFullPath(path));
+            if (string.IsNullOrEmpty(root)) return null;
+            if (root.StartsWith(@"\\", StringComparison.Ordinal)) return new VolumeFacts(nameof(DriveType.Network), "");
+            var drive = new DriveInfo(root);
+            return new VolumeFacts(drive.DriveType.ToString(), drive.DriveFormat);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
     static readonly EnumerationOptions Options = new()
     {
         AttributesToSkip = 0,               // hidden and system entries are handled by the name filter

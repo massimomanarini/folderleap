@@ -4,8 +4,13 @@ namespace FolderLeap.Core.Tests;
 /// An archive that exists only in memory, to test scanning without a disk: folders can be changed,
 /// made to fail, to answer slowly or never, and every reading is counted. Thread-safe.
 /// </summary>
-public sealed class MemoryArchive : IDirectoryLister
+public sealed class MemoryArchive : IDirectoryLister, IVolumeInfo
 {
+    /// <summary>What kind of drive the archive says it is on; null: it cannot say.</summary>
+    public VolumeFacts? Volume { get; set; }
+
+    public VolumeFacts? Describe(string path) => Volume;
+
     sealed class Node(bool dir)
     {
         public readonly bool Dir = dir;

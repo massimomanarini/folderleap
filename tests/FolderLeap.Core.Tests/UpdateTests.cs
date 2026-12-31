@@ -29,6 +29,7 @@ public static class UpdateTests
             WatcherDebounce = TimeSpan.FromMilliseconds(10),
             FreshenDelay = TimeSpan.FromMilliseconds(10),
             UseWatchers = false,
+            AutomaticStartDelay = TimeSpan.Zero,
         };
 
         public World(UpdateMode mode = UpdateMode.Automatic)
@@ -42,6 +43,14 @@ public static class UpdateTests
         public int Scans { get { lock (Log) return Log.Count(m => m.Contains(": scan ", StringComparison.Ordinal)); } }
 
         public void Dispose() => Temp.Dispose();
+    }
+
+    /// <summary>The real disk, on a drive of a kind chosen by the test.</summary>
+    sealed class OnDrive(VolumeFacts? volume) : IDirectoryLister, IVolumeInfo
+    {
+        public bool DirectoryExists(string path) => FileSystemLister.Instance.DirectoryExists(path);
+        public IEnumerable<DirectoryItem> List(string path) => FileSystemLister.Instance.List(path);
+        public VolumeFacts? Describe(string path) => volume;
     }
 
     static int Found(Catalog catalog, string query) => catalog.Current.Search(query, 50).Count;
@@ -77,7 +86,9 @@ public static class UpdateTests
         runner.Test("automatic: at program start, then at 20 times the duration of the last scan", () =>
         {
             var ended = Noon.AddMinutes(-10);
-            Check.Equal(DateTime.MinValue, Next(Input(UpdateMode.Automatic, ended, atStart: true)), "at program start");
+            Check.Equal(Noon.AddHours(-3) + 2 * Minute, Next(Input(UpdateMode.Automatic, ended, atStart: true)),
+                "at program start: two minutes after it, the saved index answers meanwhile");
+            Check.Equal(DateTime.MinValue, Next(Input(UpdateMode.Automatic, null, atStart: true)), "but a first indexing starts at once");
             Check.Equal(ended + 5 * Minute, Next(Input(UpdateMode.Automatic, ended, TimeSpan.FromSeconds(2), lastAttempt: ended)), "quick scan: every 5 minutes");
             Check.Equal(ended + 800 * Minute, Next(Input(UpdateMode.Automatic, ended, 40 * Minute, lastAttempt: ended)), "40 minute scan: 13 hours and 20 minutes later");
             Check.Equal(ended + 800 * Minute, Next(Input(UpdateMode.Automatic, ended, 40 * Minute, lastAttempt: ended, wanted: true)),
@@ -86,6 +97,40 @@ public static class UpdateTests
                 "on a quick archive they bring the scan forward");
             Check.Equal(ended + 5 * Minute, Next(Input(UpdateMode.Automatic, ended, TimeSpan.FromSeconds(2))),
                 "after a change of settings: from the last complete scan, not at once");
+        });
+
+        runner.Test("automatic, where notifications can be trusted: a complete scan every six hours, never sooner than the budget", () =>
+        {
+            var ended = Noon.AddMinutes(-10);
+            var quick = TimeSpan.FromSeconds(32);
+            Check.Equal(ended + TimeSpan.FromSeconds(640), Next(Input(UpdateMode.Automatic, ended, quick, lastAttempt: ended)), "not trusted: 20 times the scan, as before");
+            Check.Equal(ended + 360 * Minute, Next(Input(UpdateMode.Automatic, ended, quick, lastAttempt: ended) with { Trusted = true }), "trusted: six hours");
+            Check.Equal(ended + 800 * Minute, Next(Input(UpdateMode.Automatic, ended, 40 * Minute, lastAttempt: ended) with { Trusted = true }),
+                "a scan of 40 minutes: the budget asks for more than six hours, and wins");
+            Check.Equal(Noon.AddHours(-3) + 2 * Minute, Next(Input(UpdateMode.Automatic, ended, quick, atStart: true) with { Trusted = true }),
+                "the scan at program start stays: nobody was watching while the program was not running");
+            Check.Equal(ended + 5 * Minute, Next(Input(UpdateMode.Frequent, ended, quick, lastAttempt: ended) with { Trusted = true }), "frequent stays frequent: it is an explicit choice");
+            Check.Equal(Next(Input(UpdateMode.Daily, ended, quick, lastAttempt: ended)), Next(Input(UpdateMode.Daily, ended, quick, lastAttempt: ended) with { Trusted = true }), "once a day is not touched");
+            Check.Equal(null, Next(Input(UpdateMode.Manual, ended, quick, lastAttempt: ended) with { Trusted = true }), "nor only on request");
+            Check.Equal(ended + TimeSpan.FromSeconds(640), Next(Input(UpdateMode.Automatic, ended, quick, RootState.DropNotConfirmed, lastAttempt: ended) with { Trusted = true }),
+                "the scan that can confirm a drop does not wait six hours");
+        });
+
+        runner.Test("which notifications are trusted: a fixed NTFS or ReFS drive with nothing lost, decided on facts", () =>
+        {
+            var ntfs = new VolumeFacts("Fixed", "NTFS");
+            Check.Equal((true, "fixed drive, NTFS"), NotificationTrust.Evaluate(ntfs, "on", false));
+            Check.True(NotificationTrust.Evaluate(new VolumeFacts("Fixed", "ReFS"), "on", false).Trusted, "ReFS");
+            Check.True(!NotificationTrust.Evaluate(null, "on", false).Trusted, "no answer about the drive: the schedule of 0.1.1");
+            Check.Equal((false, "fixed drive, FAT32"), NotificationTrust.Evaluate(new VolumeFacts("Fixed", "FAT32"), "on", false),
+                "a cloud drive in streaming has a letter and looks local, but is not NTFS");
+            Check.True(!NotificationTrust.Evaluate(new VolumeFacts("Network", "NTFS"), "on", false).Trusted, "network");
+            Check.True(!NotificationTrust.Evaluate(new VolumeFacts("Removable", "NTFS"), "on", false).Trusted, "removable");
+            Check.True(!NotificationTrust.Evaluate(new VolumeFacts("Network", ""), "on", false).Trusted, "a share");
+            Check.True(!NotificationTrust.Evaluate(ntfs, "off", false).Trusted, "notifications off");
+            Check.True(!NotificationTrust.Evaluate(ntfs, "IOException", false).Trusted, "notifications refused");
+            var lost = NotificationTrust.Evaluate(ntfs, "on", true);
+            Check.True(!lost.Trusted && lost.Reason.Contains("missed", StringComparison.Ordinal), "something was lost: not until a complete scan");
         });
 
         runner.Test("frequent: a scan takes up to a quarter of the time", () =>
@@ -290,6 +335,80 @@ public static class UpdateTests
             WaitUntil(() => ResultBuilder.Search(catalog.Current, "contratto", 5).Items is [{ } row] && row.FullPath.Contains("vecchio", StringComparison.Ordinal),
                 "what was inside is now found in the renamed folder only");
             Check.Sequence(world.Archive.ExpectedOrder(), MemoryArchive.Paths(catalog.ToSnapshot("a")!), "same list as a complete scan");
+        });
+
+        runner.Test("a folder removed and replaced by another with the same name is read to the bottom; a removed file is not", () =>
+        {
+            using var world = new World();
+            world.Archive.Add("Rossi/Contratti/2024/vecchio.pdf", "Rossi/Fatture/2024/altra.pdf");
+            // Enough around it that what goes is well under the 30% of rule 3.
+            for (int i = 0; i < 30; i++) world.Archive.Add($"Verdi/Lavori/foto {i}.jpg");
+            var catalog = world.NewCatalog();
+            using var service = new IndexService(catalog, [world.Root], NameFilter.None, world.Options);
+            service.Start();
+            service.SetAttention(true);
+            WaitIdle(catalog);
+            Check.Equal(1, Found(catalog, "vecchio"));
+
+            // "Rossi" is moved out of the archive, and another folder arrives with the same name and the same
+            // folders inside, but other files. Windows reports the removal and the arrival, nothing from inside.
+            world.Archive.Remove("Rossi");
+            world.Archive.Add("Rossi/Contratti/2024/nuovo.pdf", "Rossi/Fatture/");
+            world.Archive.ClearCalls();
+            service.ReportRemoved("a", world.Archive.PathOf("Rossi"));
+            service.ReportChange("a", world.Archive.PathOf("Rossi"));
+            WaitUntil(() => Found(catalog, "nuovo") == 1, "the new content is found");
+            Check.Equal(0, Found(catalog, "vecchio") + Found(catalog, "contratto") + Found(catalog, "nota"), "nothing of the old folder stays");
+            Check.Sequence(world.Archive.ExpectedOrder(), MemoryArchive.Paths(catalog.ToSnapshot("a")!), "same list as a complete scan");
+
+            // A removed file: its folder is read, and nothing below it.
+            world.Archive.Remove("Rossi/Contratti/2024/nuovo.pdf");
+            world.Archive.ClearCalls();
+            int updates = service.GetStatuses()[0].FolderUpdates;
+            service.ReportRemoved("a", world.Archive.PathOf("Rossi/Contratti/2024/nuovo.pdf"));
+            WaitUntil(() => service.GetStatuses()[0].FolderUpdates > updates && Found(catalog, "nuovo") == 0, "the file is gone from the index");
+            Check.Sequence([world.Archive.PathOf("Rossi/Contratti/2024")], world.Archive.Read, "one folder read");
+        });
+
+        runner.Test("trusted notifications make complete scans rare; anything lost brings one within the budget; diagnostics say why", () =>
+        {
+            using var world = new World();
+            world.Options.UseWatchers = true;
+            world.Options.MinScanInterval = TimeSpan.FromMinutes(5);
+            // A real folder, so that notifications can be asked for; what kind of drive it is on is made up.
+            Directory.CreateDirectory(Path.Combine(world.Temp.Root, "vero", "Rossi"));
+            File.WriteAllText(Path.Combine(world.Temp.Root, "vero", "Rossi", "a.txt"), "");
+            var root = new RootConfig { Id = "a", Label = "Archivio", Path = Path.Combine(world.Temp.Root, "vero") };
+            foreach (var (volume, trusted) in new[] { (new VolumeFacts("Fixed", "NTFS"), true), (new VolumeFacts("Fixed", "exFAT"), false), ((VolumeFacts?)null, false) })
+            {
+                var lister = new OnDrive(volume);
+                var catalog = new Catalog([root], Path.Combine(world.Temp.Root, "dati" + (volume?.Format ?? "none")), NameFilter.None, lister, null, null,
+                    new CatalogOptions { Walk = new WalkOptions { Tick = TimeSpan.FromMilliseconds(10) } });
+                using var service = new IndexService(catalog, [root], NameFilter.None, world.Options);
+                service.Start();
+                WaitIdle(catalog);
+                WaitUntil(() => service.GetStatuses()[0].Notifications == "on", "notifications on");
+                var status = service.GetStatuses()[0];
+                Check.Equal(trusted, status.NotificationsTrusted, $"{volume}: trusted");
+                var next = status.NextCheckUtc!.Value - DateTime.UtcNow;
+                if (trusted) Check.True(next > TimeSpan.FromHours(5.9) && next <= TimeSpan.FromHours(6), $"next complete scan in six hours: {next}");
+                else Check.True(next > TimeSpan.FromMinutes(4) && next <= TimeSpan.FromMinutes(5), $"next complete scan as in 0.1.1: {next}");
+                string text = DiagnosticsReport.Build([status], DateTime.UtcNow, DateTime.UtcNow.AddMinutes(-1));
+                Check.True(text.Contains(trusted ? "complete scans: rare, as a safety check, every 6 hours or more; change notifications relied on: yes (fixed drive, NTFS)"
+                    : volume is null ? "within about 5% of the time; change notifications relied on: no (the kind of drive is not known yet)"
+                    : "within about 5% of the time; change notifications relied on: no (fixed drive, exFAT)", StringComparison.Ordinal), text);
+                Check.True(!text.Contains("vero", StringComparison.Ordinal) && !text.Contains("Rossi", StringComparison.Ordinal), "no names in the diagnostics");
+                Check.True(StatusText.Freshness(status, DateTime.UtcNow).Length > 0, "Settings still say when the next check is");
+                if (!trusted) continue;
+
+                // Notifications were lost: no longer trusted, and the scan comes within the budget instead of in six hours.
+                int scans = catalog.GetStatus("a").FolderUpdates;
+                service.ReportChange("a", null);
+                WaitUntil(() => service.GetStatuses()[0] is { NotificationsTrusted: false } or { NextCheckUtc: null }
+                    || service.GetStatuses()[0].NextCheckUtc - DateTime.UtcNow < TimeSpan.FromMinutes(6), "a complete scan is due soon");
+                var after = service.GetStatuses()[0];
+                Check.True(after.NextCheckUtc is null || after.NextCheckUtc.Value - DateTime.UtcNow < TimeSpan.FromMinutes(6), "within the budget, not in six hours");
+            }
         });
 
         runner.Test("what changes inside a folder that is left out makes nothing happen", () =>

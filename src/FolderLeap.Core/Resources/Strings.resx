@@ -386,7 +386,7 @@
     <value>One per line, as the path below the archive folder, for example Windows\Temp. * stands for any name. A folder left out is not read and is not found; to bring it back, delete its line.</value>
   </data>
   <data name="Excl.Suggest" xml:space="preserve">
-    <value>This archive holds {0} system and temporary folders that change all the time and that nobody searches. They are not left out yet.</value>
+    <value>This archive holds {0} system and temporary folders that change all the time and that nobody searches. They are not left out yet. Programs installed for one user only are in AppData\Local too: leaving it out means not finding them. These are the folders:</value>
   </data>
   <data name="Excl.SuggestButton" xml:space="preserve">
     <value>Leave them out</value>

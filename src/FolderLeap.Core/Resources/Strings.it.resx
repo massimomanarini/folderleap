@@ -386,7 +386,7 @@
     <value>Una per riga, come percorso sotto la cartella dell'archivio, per esempio Windows\Temp. * vale per qualsiasi nome. Una cartella lasciata fuori non viene letta e non si trova; per rimetterla, cancellare la sua riga.</value>
   </data>
   <data name="Excl.Suggest" xml:space="preserve">
-    <value>Questo archivio contiene {0} cartelle di sistema e temporanee che cambiano di continuo e che nessuno cerca. Per ora non sono lasciate fuori.</value>
+    <value>Questo archivio contiene {0} cartelle di sistema e temporanee che cambiano di continuo e che nessuno cerca. Per ora non sono lasciate fuori. In AppData\Local stanno anche i programmi installati per un solo utente: lasciarla fuori vuol dire non trovarli. Le cartelle sono queste:</value>
   </data>
   <data name="Excl.SuggestButton" xml:space="preserve">
     <value>Lasciale fuori</value>

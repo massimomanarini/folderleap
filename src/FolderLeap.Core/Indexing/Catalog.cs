@@ -67,6 +67,14 @@ public sealed record RootStatus(
     public int ChangedFolders { get; init; }
     /// <summary>How many times the two parts were put together since the program started.</summary>
     public int Merges { get; init; }
+    /// <summary>What kind of drive the archive is on, as found by the last complete scan of this session; null when not known.</summary>
+    public VolumeFacts? Volume { get; init; }
+    /// <summary>Updates of single folders, since the program started, in which some folder could not be read.</summary>
+    public int UpdateProblems { get; init; }
+    /// <summary>Change notifications are relied on, so complete scans are rare: see <see cref="NotificationTrust"/>.</summary>
+    public bool NotificationsTrusted { get; init; }
+    /// <summary>Why they are trusted or not. No names or paths.</summary>
+    public string TrustReason { get; init; } = "";
     /// <summary>True while changed folders are only collected, because nobody is looking: see <see cref="IndexService.SetAttention"/>.</summary>
     public bool Resting { get; init; }
 }
@@ -373,6 +381,8 @@ public sealed class Catalog
         public DateTime? LastFolderUpdateUtc;
         public int Merges;
         public long? LastMergeTicks;
+        public VolumeFacts? Volume;
+        public int UpdateProblems;
 
         public string Name => "archive " + Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
@@ -480,6 +490,8 @@ public sealed class Catalog
             PendingChanges = r.Index?.PendingChanges ?? 0,
             ChangedFolders = r.Index?.ChangedFolders ?? 0,
             Merges = r.Merges,
+            Volume = r.Volume,
+            UpdateProblems = r.UpdateProblems,
         };
 
     Root Find(string rootId) =>
@@ -672,6 +684,8 @@ public sealed class Catalog
                 var progress = new ScanProgress(this, root, walk, watch, elapsedBefore, first);
                 var end = walk.Run(ct, progress.Tick);
                 progress.Tick();
+                if (walk.Volume is not null)
+                    lock (_gate) root.Volume = walk.Volume;
                 if (end == WalkEnd.Completed)
                 {
                     outcome = Apply(root, tree, walk, elapsedBefore + watch.Elapsed, first);
@@ -938,7 +952,13 @@ public sealed class Catalog
     /// no entries at all, and since the last complete scan these updates may remove, all together, no more
     /// than what one complete scan is allowed to lose: beyond that the change waits for a complete scan.
     /// </summary>
-    public UpdateOutcome UpdateFolders(string rootId, IReadOnlyCollection<string> fullPaths, CancellationToken ct = default, int alsoSubfolders = 0)
+    /// <param name="replacedPaths">
+    /// Paths where something was removed or renamed away. If a folder with that path is in the index and
+    /// is there on disk, it may be another folder with the same name: it is read with everything known
+    /// below it, so that nothing of the old one stays.
+    /// </param>
+    public UpdateOutcome UpdateFolders(string rootId, IReadOnlyCollection<string> fullPaths, CancellationToken ct = default, int alsoSubfolders = 0,
+        IReadOnlyCollection<string>? replacedPaths = null)
     {
         var root = Find(rootId);
         ArgumentNullException.ThrowIfNull(fullPaths);
@@ -965,6 +985,17 @@ public sealed class Catalog
                     walk.Enqueue(tree.FindClosestFolder(names));
                     asked++;
                 }
+                foreach (var path in replacedPaths ?? [])
+                {
+                    if (!PathScope.Contains(root.Config.Path, path)) continue;
+                    string relative = path[Math.Min(path.Length, Path.TrimEndingDirectorySeparator(root.Config.Path).Length)..];
+                    var names = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+                    int node = tree.FindClosestFolder(names);
+                    // Only when the path itself is a folder of the index: a removed file is settled by reading its folder.
+                    if (names.Length > 0 && tree.PathNames(node).Count == names.Length) walk.EnqueueDeep(node);
+                    else walk.Enqueue(node);
+                    asked++;
+                }
                 if (asked == 0) return UpdateOutcome.Unchanged;
 
                 var end = walk.Run(ct);
@@ -984,6 +1015,7 @@ public sealed class Catalog
                 {
                     root.FolderUpdates++;
                     root.LastFolderUpdateUtc = UtcNow;
+                    if (walk.Failed + walk.TimedOut > 0) root.UpdateProblems++;
                     if (!ReferenceEquals(root.Index, before) || root.IsPartial) return UpdateOutcome.Superseded;
                     if (root.IsScanning)
                     {

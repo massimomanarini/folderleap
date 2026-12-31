@@ -95,6 +95,7 @@ public sealed class TreeWalk
     readonly Dictionary<string, int> _errorKinds = new(StringComparer.Ordinal);
     readonly ManualResetEventSlim _wake = new(false);
     readonly List<int> _toWalk = [];
+    readonly HashSet<int> _deep = [];
     CancellationToken _ct;
     int _epoch;
     int _current = NoFolder;
@@ -149,6 +150,14 @@ public sealed class TreeWalk
     public bool RootFoundEmpty { get; private set; }
     /// <summary>Type of the error that made the root unavailable or the walk fail. Never a path or a name.</summary>
     public string? ErrorKind { get; private set; }
+    /// <summary>What kind of drive the root is on, when the lister can say and this is not an update of single folders.</summary>
+    public VolumeFacts? Volume { get; private set; }
+    /// <summary>During an update: folders to read with every folder known below them, because another folder may have taken their name.</summary>
+    public void EnqueueDeep(int folder)
+    {
+        lock (_gate) _deep.Add(folder);
+        Enqueue(folder);
+    }
 
     /// <summary>Folders that could not be read because of an error.</summary>
     public int Failed => _failed.Count;
@@ -263,9 +272,17 @@ public sealed class TreeWalk
             }
             Beat();
             bool rootThere = RootExists();
+            VolumeFacts? volume = null;
+            if (rootThere && !_update && _lister is IVolumeInfo info)
+            {
+                Beat();
+                try { volume = info.Describe(_rootPath); }
+                catch (Exception e) when (e is not OutOfMemoryException) { }
+            }
             lock (_gate)
             {
                 if (epoch != _epoch) return;
+                Volume = volume;
                 _current = NoFolder;
                 if (!rootThere)
                 {
@@ -396,6 +413,15 @@ public sealed class TreeWalk
         foreach (int child in _toWalk)
         {
             if (_queued.Add(child)) _queue.Enqueue(child);
+        }
+        if (_deep.Contains(folder))
+        {
+            foreach (int child in _tree.ChildrenOf(folder))
+            {
+                if (!_tree.IsDirectory(child) || (!_tree.HasContent(child) && !_tree.IsPending(child))) continue;
+                _deep.Add(child);
+                if (_queued.Add(child)) _queue.Enqueue(child);
+            }
         }
         if (_update && _extraFolders > 0)
         {

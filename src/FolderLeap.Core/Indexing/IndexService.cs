@@ -34,6 +34,8 @@ public sealed class IndexService : IDisposable
         public DateTime? LastAttemptEndUtc;
         public int Failures;
         public readonly HashSet<string> Dirty = new(StringComparer.Ordinal);
+        public readonly HashSet<string> Replaced = new(StringComparer.Ordinal);    // paths removed or renamed away: see Catalog.UpdateFolders
+        public int ProblemsSeen;
         public long DirtySince;
         public List<string>? Freshen;
         public long FreshenAt;
@@ -196,6 +198,8 @@ public sealed class IndexService : IDisposable
                     Mode = worker.Mode,
                     NextCheckUtc = next,
                     Notifications = worker.WatcherState,
+                    NotificationsTrusted = Trust(worker, statuses[i]).Trusted,
+                    TrustReason = Trust(worker, statuses[i]).Reason,
                     NotificationsReceived = worker.Notifications,
                     FoldersWaiting = worker.Dirty.Count,
                     Resting = !_looking,
@@ -211,9 +215,16 @@ public sealed class IndexService : IDisposable
         if (worker.RefreshRequested) return DateTime.MinValue;
         var input = new ScheduleInput(worker.Mode, worker.DailyTime, status.State, status.HasCompleteIndex, status.IndexTimeUtc,
             status.LastScanDuration ?? TimeSpan.Zero, worker.LastAttemptEndUtc, worker.Failures, worker.AtProgramStart,
-            worker.ScanWanted, _startUtc);
+            worker.ScanWanted, _startUtc)
+        {
+            Trusted = Trust(worker, status).Trusted,
+        };
         return UpdateSchedule.NextFullScan(input, _options, _time.LocalTimeZone, now);
     }
+
+    /// <summary>Gate held. Whether the notifications of this archive are relied on right now, and why.</summary>
+    static (bool Trusted, string Reason) Trust(Worker worker, RootStatus status) =>
+        NotificationTrust.Evaluate(status.Volume, worker.WatcherState, worker.ScanWanted || status.UpdateHeldBack);
 
     void Run(Worker worker)
     {
@@ -242,9 +253,16 @@ public sealed class IndexService : IDisposable
                 if (!EnsureWatcher(worker, answers) && status.IsScanning) wait = TimeSpan.FromSeconds(5);
                 bool startScan = false;
                 List<string>? batch = null;
+                List<string> replaced = [];
                 int subfolders = 0;
                 lock (worker.Gate)
                 {
+                    // A folder that could not be read in an update of single folders: only a complete scan settles it.
+                    if (status.UpdateProblems != worker.ProblemsSeen)
+                    {
+                        worker.ProblemsSeen = status.UpdateProblems;
+                        worker.ScanWanted = true;
+                    }
                     if (!worker.ScanRunning)
                     {
                         DateTime? due = NextScan(worker, status, now);
@@ -267,13 +285,14 @@ public sealed class IndexService : IDisposable
                         if (ready != long.MaxValue)
                         {
                             ready = Math.Max(ready, worker.NextUpdate);
-                            if (ticks >= ready) batch = TakeBatch(worker, ticks, out subfolders);
+                            if (ticks >= ready) batch = TakeBatch(worker, ticks, out subfolders, replaced);
                             else wait = Shortest(wait, TimeSpan.FromMilliseconds(ready - ticks));
                         }
                     }
                     else if (worker.Mode == UpdateMode.Manual)
                     {
                         worker.Dirty.Clear();
+                        worker.Replaced.Clear();
                         worker.Freshen = null;
                     }
                     if (worker.SaveCheck) wait = Shortest(wait, TimeSpan.FromMinutes(1));
@@ -286,7 +305,7 @@ public sealed class IndexService : IDisposable
                 }
                 if (batch is { Count: > 0 })
                 {
-                    UpdateFolders(worker, batch, subfolders, token);
+                    UpdateFolders(worker, batch, replaced, subfolders, token);
                     continue;
                 }
                 if (worker.SaveCheck && !_catalog.SaveIfDue(worker.RootId))
@@ -313,7 +332,7 @@ public sealed class IndexService : IDisposable
     long DirtyDelay => (long)(_looking ? _options.WatcherDebounce : _options.RestingDelay).TotalMilliseconds;
 
     /// <summary>The folders to read now. Gate held.</summary>
-    List<string> TakeBatch(Worker worker, long ticks, out int subfolders)
+    List<string> TakeBatch(Worker worker, long ticks, out int subfolders, List<string> replaced)
     {
         var batch = new List<string>();
         subfolders = 0;
@@ -337,15 +356,17 @@ public sealed class IndexService : IDisposable
                 worker.Dirty.Remove(path);
                 batch.Add(path);
             }
+            replaced.AddRange(worker.Replaced);
+            worker.Replaced.Clear();
             // What is left has waited already: it goes with the next round, as soon as the time budget allows.
         }
         return batch;
     }
 
-    void UpdateFolders(Worker worker, List<string> batch, int subfolders, CancellationToken token)
+    void UpdateFolders(Worker worker, List<string> batch, List<string> replaced, int subfolders, CancellationToken token)
     {
         long started = Environment.TickCount64;
-        var outcome = _catalog.UpdateFolders(worker.RootId, batch, token, subfolders);
+        var outcome = _catalog.UpdateFolders(worker.RootId, batch, token, subfolders, replaced);
         long ended = Environment.TickCount64;
         lock (worker.Gate)
         {
@@ -359,11 +380,14 @@ public sealed class IndexService : IDisposable
                     break;
                 case UpdateOutcome.HeldBack:
                 case UpdateOutcome.RootUnavailable:
-                    worker.ScanWanted = true;       // a complete scan decides, by rule 3
+                case UpdateOutcome.NotAnswering:
+                case UpdateOutcome.Failed:
+                    worker.ScanWanted = true;       // a complete scan decides, by rule 3, and finds what this update did not
                     break;
                 case UpdateOutcome.Superseded:
                 case UpdateOutcome.NotReady:
                     AddDirty(worker, batch);
+                    foreach (var path in replaced) worker.Replaced.Add(path);
                     break;
             }
         }
@@ -378,6 +402,7 @@ public sealed class IndexService : IDisposable
             {
                 // Too many to follow one by one: a complete scan covers them all.
                 worker.Dirty.Clear();
+                worker.Replaced.Clear();
                 worker.ScanWanted = true;
                 return;
             }
@@ -457,7 +482,7 @@ public sealed class IndexService : IDisposable
                 InternalBufferSize = 64 * 1024,
             };
             watcher.Created += (_, e) => OnChange(worker, e.FullPath);
-            watcher.Deleted += (_, e) => OnChange(worker, e.FullPath);
+            watcher.Deleted += (_, e) => OnChange(worker, e.FullPath, itselfToo: true);
             watcher.Renamed += (_, e) => OnRenamed(worker, e.OldFullPath, e.FullPath);
             watcher.Error += (_, _) => OnWatcherError(worker, watcher);
             watcher.EnableRaisingEvents = true;
@@ -491,6 +516,13 @@ public sealed class IndexService : IDisposable
             if (worker.RootId == rootId) OnChange(worker, fullPath);
     }
 
+    /// <summary>As <see cref="ReportChange"/>, for something that was removed, or moved out of the root.</summary>
+    public void ReportRemoved(string rootId, string fullPath)
+    {
+        foreach (var worker in _workers)
+            if (worker.RootId == rootId) OnChange(worker, fullPath, itselfToo: true);
+    }
+
     /// <summary>As <see cref="ReportChange"/>, for something that was renamed or moved inside the root.</summary>
     public void ReportRename(string rootId, string oldFullPath, string newFullPath)
     {
@@ -500,8 +532,9 @@ public sealed class IndexService : IDisposable
 
     void OnRenamed(Worker worker, string oldFullPath, string newFullPath)
     {
-        // The old path itself too: if a folder with that name is there again when the folders are read,
-        // it is another folder, and what the index knows inside the old one must not stay.
+        // The old path itself too, as for anything removed: if a folder with that name is there again when
+        // the folders are read, it is another folder, and what the index knows inside the old one must not
+        // stay. Such a folder is read with everything below it.
         OnChange(worker, oldFullPath, itselfToo: true);
         OnChange(worker, newFullPath);
     }
@@ -534,7 +567,9 @@ public sealed class IndexService : IDisposable
             if (worker.Mode == UpdateMode.Manual) return;
             wake = worker.Dirty.Count == 0;
             bool wanted = worker.ScanWanted;
-            AddDirty(worker, itselfToo ? [folder, Path.TrimEndingDirectorySeparator(fullPath)] : [folder]);
+            AddDirty(worker, [folder]);
+            if (itselfToo && worker.Dirty.Count > 0 && worker.Replaced.Count < _options.MaxWaitingFolders)
+                worker.Replaced.Add(Path.TrimEndingDirectorySeparator(fullPath));
             wake |= worker.ScanWanted != wanted;
         }
         if (wake) worker.Wake.Set();

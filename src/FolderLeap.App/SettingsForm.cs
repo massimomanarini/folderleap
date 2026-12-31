@@ -292,15 +292,16 @@ internal sealed class SettingsForm : Form
 
     void ShowSuggestion()
     {
-        int missing = 0;
+        List<string> missing = [];
         bool any = _exclusionIndex >= 0 && _exclusionIndex < _working.Roots.Count;
         if (any)
         {
             var root = _working.Roots[_exclusionIndex];
-            missing = SuggestedExclusions.Missing(root, Proposed(root)).Count;
+            missing = SuggestedExclusions.Missing(root, Proposed(root));
         }
-        _suggestion.Text = !any ? UiText.Get("Excl.NoArchive") : missing > 0 ? UiText.Format("Excl.Suggest", missing) : "";
-        _suggestionButton.Visible = missing > 0;
+        // The folders are listed under the sentence: the user sees what the button would leave out before pressing it.
+        _suggestion.Text = any ? ExclusionText.Offer(missing) : UiText.Get("Excl.NoArchive");
+        _suggestionButton.Visible = missing.Count > 0;
         ShowExclusionNote();
     }
 
