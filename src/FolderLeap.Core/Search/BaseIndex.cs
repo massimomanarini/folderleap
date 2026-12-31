@@ -355,8 +355,10 @@ internal sealed class BaseBuilder
 
     public int Count => _count;
 
+    public int Add(string name, int parent, bool isDirectory) => Add(name.AsSpan(), parent, isDirectory);
+
     /// <summary>Adds an entry by name and returns its position.</summary>
-    public int Add(string name, int parent, bool isDirectory)
+    public int Add(ReadOnlySpan<char> name, int parent, bool isDirectory)
     {
         int id = Reserve(parent, isDirectory);
         var orig = _orig.Reserve(EntryText.MaxEncodedLength(name.Length));

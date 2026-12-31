@@ -124,19 +124,38 @@ public sealed class CatalogOptions
     /// The small part of an index is put together with the large one when it holds more entries than one
     /// part in this many of the archive, but never for fewer than <see cref="MergeMinimum"/> and always
     /// beyond <see cref="MergeMaximum"/>. Until then a change costs what changed; putting the parts
-    /// together costs as much as building the index, so it must be rare.
+    /// together costs as much as building the index and writes the whole index file, so it must be rare.
     /// </summary>
     public int MergeFraction { get; set; } = 8;
 
     public int MergeMinimum { get; set; } = 20_000;
 
-    public int MergeMaximum { get; set; } = 60_000;
+    public int MergeMaximum { get; set; } = 250_000;
+
+    /// <summary>
+    /// The parts of an index are not put together again before this time has passed, however much
+    /// changes. The size of the small part is the size of the folders that changed, so folders that
+    /// change all day would otherwise fill it again at once, each time. Only a small part
+    /// <see cref="MergeAnywayFactor"/> times over the limit does not wait.
+    /// </summary>
+    public TimeSpan MergeMinGap { get; set; } = TimeSpan.FromHours(1);
+
+    public int MergeAnywayFactor { get; set; } = 4;
 
     /// <summary>After work that used much memory for a short time, ask the runtime to give it back.</summary>
     public bool ReleaseMemory { get; set; } = true;
 
     public int MergeLimit(int entries) =>
         Math.Clamp(entries / Math.Max(1, MergeFraction), MergeMinimum, Math.Max(MergeMinimum, MergeMaximum));
+
+    /// <summary>True when an index with this much in its small part should have its parts put together now.</summary>
+    /// <param name="sinceLastMerge">Null when they were never put together since the program started.</param>
+    public bool ShouldMerge(int entries, int pendingChanges, TimeSpan? sinceLastMerge)
+    {
+        long limit = MergeLimit(entries);
+        if (pendingChanges <= limit) return false;
+        return sinceLastMerge is not TimeSpan since || since >= MergeMinGap || pendingChanges > limit * Math.Max(1, MergeAnywayFactor);
+    }
 }
 
 /// <summary>
@@ -353,6 +372,7 @@ public sealed class Catalog
         public int FolderUpdates;
         public DateTime? LastFolderUpdateUtc;
         public int Merges;
+        public long? LastMergeTicks;
 
         public string Name => "archive " + Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
@@ -513,13 +533,14 @@ public sealed class Catalog
         foreach (var root in _roots)
         {
             string id = root.Config.Id;
-            ArchiveIndex? index = null;
-            var snapshot = SnapshotFile.TryLoad(IndexFilePath(id), root.Config.Path, out byte[]? hash);
-            if (snapshot is not null)
+            var index = SnapshotFile.TryLoadIndex(IndexFilePath(id), root.Config.Path, root.Config.Label, out byte[]? hash, out DateTime savedAtUtc);
+            if (index is null && SnapshotFile.TryLoad(IndexFilePath(id), root.Config.Path, out hash) is { } snapshot)
             {
+                // A file that is good but not in the order of a scan: read the slow way, which puts it in order.
                 try
                 {
                     index = ArchiveIndex.FromSnapshot(root.Config.Label, snapshot);
+                    savedAtUtc = snapshot.ScannedAtUtc;
                 }
                 catch (ArgumentException)
                 {
@@ -551,17 +572,24 @@ public sealed class Catalog
                         removed = 0;
                         unsaved = true;
                     }
+                    // Noted at once, so that the next start does not do this work again; the scan that brings
+                    // back what is no longer excluded stays due until one has ended.
                     scanRequested = known?.Exclusions is not null;
+                    NoteExclusions(root, savedAtUtc, scanRequested);
+                }
+                else
+                {
+                    scanRequested = known!.NeedsScan;
                 }
                 lock (_gate)
                 {
                     if (root.Index is not null) continue;        // a scan was faster
                     root.Index = index;
                     root.IsPartial = false;
-                    root.IndexTimeUtc = snapshot!.ScannedAtUtc;
+                    root.IndexTimeUtc = savedAtUtc;
                     if (known is not null)
                     {
-                        if (known.LastFullUtc > snapshot.ScannedAtUtc && known.LastFullUtc <= UtcNow) root.IndexTimeUtc = known.LastFullUtc;
+                        if (known.LastFullUtc > savedAtUtc && known.LastFullUtc <= UtcNow) root.IndexTimeUtc = known.LastFullUtc;
                         if (known.Seconds is >= 0 and < 1e7) root.LastScanDuration = TimeSpan.FromSeconds(known.Seconds);
                     }
                     root.State = RootState.UpToDate;
@@ -837,11 +865,12 @@ public sealed class Catalog
             ArchiveIndex? next = null;
             if (live is not null)
             {
-                int limit = _options.MergeLimit(live.Count);
-                var changes = live.ChangesTo(tree, Math.Max(0, limit - live.PendingChanges));
+                // Beyond this much difference a new index from the tree costs less than noting the changes.
+                long limit = (long)_options.MergeLimit(live.Count) * Math.Max(1, _options.MergeAnywayFactor);
+                var changes = live.ChangesTo(tree, (int)Math.Clamp(limit - live.PendingChanges, 0, int.MaxValue));
                 if (changes is { Count: 0 }) next = live;       // same entries: keep the index and the ids as they are
                 else if (changes is not null) next = live.Apply(changes);
-                if (next is not null && next.PendingChanges > limit)
+                if (next is not null && !ReferenceEquals(next, live) && ShouldMerge(root, next))
                 {
                     next = next.Merged();
                     rebuilt = true;
@@ -878,7 +907,7 @@ public sealed class Catalog
                     if (rebuilt)
                     {
                         root.FileHash = null;
-                        if (live is not null) root.Merges++;
+                        if (live is not null) Merged(root);
                     }
                     MarkUnsaved(root);
                     Publish();
@@ -980,7 +1009,7 @@ public sealed class Catalog
                 {
                     var next = before.Apply(tree.TakeChanges());
                     if (ReferenceEquals(next, before)) return UpdateOutcome.Unchanged;
-                    if (next.PendingChanges > _options.MergeLimit(next.Count))
+                    if (ShouldMerge(root, next))
                     {
                         next = next.Merged();
                         merged = true;
@@ -992,7 +1021,7 @@ public sealed class Catalog
                         if (merged)
                         {
                             root.FileHash = null;
-                            root.Merges++;
+                            Merged(root);
                         }
                         MarkUnsaved(root);
                         Publish();
@@ -1026,6 +1055,20 @@ public sealed class Catalog
             root.Touched = null;
             return touched;
         }
+    }
+
+    bool ShouldMerge(Root root, ArchiveIndex index)
+    {
+        long? last;
+        lock (_gate) last = root.LastMergeTicks;
+        return _options.ShouldMerge(index.Count, index.PendingChanges, last is long ticks ? TimeSpan.FromMilliseconds(Environment.TickCount64 - ticks) : null);
+    }
+
+    /// <summary>Gate held.</summary>
+    static void Merged(Root root)
+    {
+        root.Merges++;
+        root.LastMergeTicks = Environment.TickCount64;
     }
 
     /// <summary>Gate held.</summary>
@@ -1109,7 +1152,7 @@ public sealed class Catalog
                     lock (_gate)
                     {
                         root.Index = index;
-                        root.Merges++;
+                        Merged(root);
                         Publish();
                     }
                 }
@@ -1131,6 +1174,28 @@ public sealed class Catalog
         {
             _log($"{root.Name}: index not saved, {e.GetType().Name}");
             lock (_gate) root.UnsavedSince = Environment.TickCount64;      // tried again after the usual delay
+        }
+    }
+
+    /// <summary>Records that the saved index of a root now follows the exclusions in use.</summary>
+    void NoteExclusions(Root root, DateTime indexTimeUtc, bool needsScan)
+    {
+        try
+        {
+            lock (_stateGate)
+            {
+                Directory.CreateDirectory(_dataDirectory);
+                var state = ScanStateFile.Load(StateFilePath);
+                if (!state.Roots.TryGetValue(root.Config.Id, out var entry) || !string.Equals(entry.Path, root.Config.Path, StringComparison.OrdinalIgnoreCase))
+                    state.Roots[root.Config.Id] = entry = new ScanStateFile.Entry { Path = root.Config.Path, LastFullUtc = indexTimeUtc, Seconds = -1 };
+                entry.Exclusions = root.Filter.Signature;
+                entry.NeedsScan = needsScan;
+                state.Save(StateFilePath);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log($"{root.Name}: scan state not saved, {e.GetType().Name}");
         }
     }
 

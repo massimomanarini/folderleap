@@ -133,6 +133,163 @@ public static class SnapshotFile
         }
     }
 
+    /// <summary>
+    /// Loads a file straight into an index, without the list of names in between: at the start of the
+    /// program that list would take, for a moment, more memory than the index itself. Null, never an
+    /// exception, in the same cases as <see cref="TryLoad(string, string)"/>, and also when the file is not
+    /// in the order of a scan: then the caller reads it the other way, which puts it in order.
+    /// </summary>
+    public static ArchiveIndex? TryLoadIndex(string path, string expectedRootPath, string label, out byte[]? fileHash, out DateTime scannedAtUtc)
+    {
+        fileHash = null;
+        scannedAtUtc = default;
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(expectedRootPath);
+        ArgumentException.ThrowIfNullOrEmpty(label);
+        try
+        {
+            if (!File.Exists(path)) return null;
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan);
+            long bodyLength = file.Length - HashLength;
+            if (bodyLength < Magic.Length) return null;
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var reader = new StreamReader(file, hash, bodyLength);
+            Span<byte> magic = stackalloc byte[4];
+            reader.Read(magic);
+            if (!magic.SequenceEqual(Magic)) return null;
+            if (reader.ReadInt32() != Version) return null;
+            long ticks = reader.ReadInt64();
+            if (ticks < DateTime.MinValue.Ticks || ticks > DateTime.MaxValue.Ticks) return null;
+            var name = new char[MaxNameLength];
+            int length = reader.ReadChars(name, allowEmpty: true);
+            if (!name.AsSpan(0, length).Equals(expectedRootPath, StringComparison.OrdinalIgnoreCase)) return null;
+            int count = reader.ReadInt32();
+            if (count < 0 || count > reader.Remaining / 9) return null;
+
+            TextNormalizer.EnsureSupported();
+            var builder = new BaseBuilder(count + 1, (int)Math.Min(reader.Remaining / 2 + 64, Array.MaxLength / 2));
+            builder.Add(label, -1, true);
+            var isDir = new bool[count];
+            var previous = new char[MaxNameLength];
+            int previousLength = 0, blockParent = -1;
+            var waiting = new Stack<int>();         // folders whose content has not come yet, the next one on top
+            var inBlock = new List<int>();
+            for (int i = 0; i < count; i++)
+            {
+                int parent = reader.ReadInt32();
+                bool directory = reader.ReadByte() != 0;
+                length = reader.ReadChars(name, allowEmpty: false);
+                if (parent < -1 || parent >= i || (parent >= 0 && !isDir[parent])) return null;
+                if (i == 0 ? parent != -1 : parent != blockParent)
+                {
+                    // The content of another folder begins: it must be the next one a scan would list.
+                    for (int k = inBlock.Count - 1; k >= 0; k--) waiting.Push(inBlock[k]);
+                    inBlock.Clear();
+                    while (true)
+                    {
+                        if (!waiting.TryPop(out int next)) return null;
+                        if (next == parent) break;
+                    }
+                    blockParent = parent;
+                }
+                else if (i > 0 && CompareNames(previous.AsSpan(0, previousLength), name.AsSpan(0, length)) >= 0)
+                {
+                    return null;
+                }
+                isDir[i] = directory;
+                if (directory) inBlock.Add(i);
+                builder.Add(name.AsSpan(0, length), parent + 1, directory);
+                (previous, name) = (name, previous);
+                previousLength = length;
+            }
+            if (reader.Remaining != 0) return null;
+            byte[] computed = reader.Finish();
+            Span<byte> stored = stackalloc byte[HashLength];
+            file.ReadExactly(stored);
+            if (!stored.SequenceEqual(computed)) return null;
+            fileHash = computed;
+            scannedAtUtc = new DateTime(ticks, DateTimeKind.Utc);
+            return ArchiveIndex.FromBuilder(builder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
+                                      or InvalidDataException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The order of <see cref="FolderTree.CompareNames"/>, on text that is not a string.</summary>
+    static int CompareNames(ReadOnlySpan<char> a, ReadOnlySpan<char> b)
+    {
+        int c = a.CompareTo(b, StringComparison.OrdinalIgnoreCase);
+        return c != 0 ? c : a.SequenceCompareTo(b);
+    }
+
+    /// <summary>Reads the body of a file piece by piece, hashing what it reads.</summary>
+    sealed class StreamReader(Stream stream, IncrementalHash hash, long length)
+    {
+        readonly byte[] _buffer = new byte[1 << 16];
+        int _position, _filled;
+        long _left = length;        // bytes of the body not yet taken from the stream
+
+        public long Remaining => _left + _filled - _position;
+
+        public void Read(Span<byte> into)
+        {
+            while (!into.IsEmpty)
+            {
+                if (_position == _filled)
+                {
+                    if (_left == 0) throw new InvalidDataException("Unexpected end of data.");
+                    _filled = stream.Read(_buffer, 0, (int)Math.Min(_buffer.Length, _left));
+                    if (_filled <= 0) throw new InvalidDataException("Unexpected end of data.");
+                    hash.AppendData(_buffer, 0, _filled);
+                    _left -= _filled;
+                    _position = 0;
+                }
+                int n = Math.Min(into.Length, _filled - _position);
+                _buffer.AsSpan(_position, n).CopyTo(into);
+                _position += n;
+                into = into[n..];
+            }
+        }
+
+        public byte ReadByte()
+        {
+            Span<byte> one = stackalloc byte[1];
+            Read(one);
+            return one[0];
+        }
+
+        public int ReadInt32()
+        {
+            Span<byte> bytes = stackalloc byte[4];
+            Read(bytes);
+            return BinaryPrimitives.ReadInt32LittleEndian(bytes);
+        }
+
+        public long ReadInt64()
+        {
+            Span<byte> bytes = stackalloc byte[8];
+            Read(bytes);
+            return BinaryPrimitives.ReadInt64LittleEndian(bytes);
+        }
+
+        /// <summary>Reads a string into <paramref name="into"/> and returns its length.</summary>
+        public int ReadChars(char[] into, bool allowEmpty)
+        {
+            int count = ReadInt32();
+            if (count < (allowEmpty ? 0 : 1) || count > into.Length) throw new InvalidDataException("Invalid string length.");
+            var bytes = MemoryMarshal.AsBytes(into.AsSpan(0, count));
+            Read(bytes);
+            if (!BitConverter.IsLittleEndian)
+                for (int i = 0; i < count; i++) into[i] = (char)BinaryPrimitives.ReverseEndianness(into[i]);
+            return count;
+        }
+
+        public byte[] Finish() => hash.GetHashAndReset();
+    }
+
     internal sealed class HashingWriter(Stream stream, IncrementalHash hash)
     {
         readonly byte[] _buffer = new byte[1 << 16];

@@ -606,6 +606,7 @@ public static class LiveCatalogTests
                 using var world = new World(seed * 104729);
                 // Some seeds merge all the time, some almost never.
                 world.Options.MergeMinimum = world.Options.MergeMaximum = seed % 3 == 0 ? 100_000 : seed % 3 == 1 ? 25 : 0;
+                world.Options.MergeMinGap = seed % 2 == 0 ? TimeSpan.Zero : TimeSpan.FromHours(1);
                 world.Fill(40 + seed * 20);
                 var catalog = world.NewCatalog();
                 foreach (var id in World.Ids) catalog.Scan(id);

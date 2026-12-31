@@ -60,6 +60,8 @@ public sealed class ArchiveIndex
         public required string[] Path;          // names below the archive folder
         public required int[] ChildFolder;      // per entry: the number of a new folder, or -1 for a file
         public required ulong[] Sig;
+        public required ulong FileUnion;        // characters of the names of the files listed here
+        public required bool HasNewFolders;
         public required int[] NormStart, OrigStart;
         public required byte[] Norm, Orig;
         public required int[] Kept;             // folders of the large part still inside this one, ascending
@@ -87,14 +89,17 @@ public sealed class ArchiveIndex
     readonly int _baseEntries;
     Dictionary<string, int>? _vocabularyChange;
 
-    ArchiveIndex(BaseIndex index, Dictionary<int, Listing> listings, int nextFolder)
+    /// <param name="previousOrder">
+    /// The listings of the index this one is made from, in order: the ones still in use keep their places,
+    /// so only the new ones have to be sorted.
+    /// </param>
+    ArchiveIndex(BaseIndex index, Dictionary<int, Listing> listings, int nextFolder, Listing[]? previousOrder = null)
     {
         _base = index;
         _baseEntries = index.Count;
         _nextFolder = nextFolder;
         _listings = listings;
-        _order = [.. listings.Values];
-        if (_order.Length > 1) Array.Sort(_order, static (a, b) => ComparePaths(a.Path, b.Path));
+        _order = InOrder(listings, previousOrder ?? []);
         _offsets = new int[_order.Length + 1];
         _slot = new Dictionary<int, int>(_order.Length);
         _newFolderEntry = [];
@@ -129,6 +134,25 @@ public sealed class ArchiveIndex
         PendingChanges = (int)Math.Min(int.MaxValue, gone + hidden + _offsets[^1]);
     }
 
+    static Listing[] InOrder(Dictionary<int, Listing> listings, Listing[] previousOrder)
+    {
+        var stay = new List<Listing>(Math.Min(previousOrder.Length, listings.Count));
+        var seen = new HashSet<Listing>(ReferenceEqualityComparer.Instance);
+        foreach (var listing in previousOrder)
+            if (listings.TryGetValue(listing.Folder, out var now) && ReferenceEquals(now, listing) && seen.Add(listing)) stay.Add(listing);
+        var arrived = new List<Listing>(listings.Count - stay.Count);
+        foreach (var listing in listings.Values)
+            if (!seen.Contains(listing)) arrived.Add(listing);
+        arrived.Sort(static (a, b) => ComparePaths(a.Path, b.Path));
+        var order = new Listing[listings.Count];
+        int s = 0, n = 0, o = 0;
+        while (s < stay.Count && n < arrived.Count)
+            order[o++] = ComparePaths(stay[s].Path, arrived[n].Path) <= 0 ? stay[s++] : arrived[n++];
+        while (s < stay.Count) order[o++] = stay[s++];
+        while (n < arrived.Count) order[o++] = arrived[n++];
+        return order;
+    }
+
     /// <summary>An index with the archive folder alone.</summary>
     public static ArchiveIndex Empty(string label)
     {
@@ -152,6 +176,13 @@ public sealed class ArchiveIndex
         var builder = new BaseBuilder(snapshot.Count + 1, (int)Math.Min(text + text / 16 + 64, Array.MaxLength / 2));
         builder.Add(label, -1, true);
         for (int i = 0; i < snapshot.Count; i++) builder.Add(snapshot.GetName(i), snapshot.GetParent(i) + 1, snapshot.IsDirectory(i));
+        var index = builder.Build();
+        return new ArchiveIndex(index, [], index.FolderCount);
+    }
+
+    /// <summary>The index of what was added to a builder: the archive folder first, then everything in the order of a scan.</summary>
+    internal static ArchiveIndex FromBuilder(BaseBuilder builder)
+    {
         var index = builder.Build();
         return new ArchiveIndex(index, [], index.FolderCount);
     }
@@ -624,18 +655,39 @@ public sealed class ArchiveIndex
     {
         var mine = new ulong[_order.Length];        // what was found in the name of each new folder and above it
         int k = query.Count;
+        ulong[] sigs = query.Sigs;
         for (int i = 0; i < _order.Length; i++)
         {
-            ct.ThrowIfCancellationRequested();
+            if ((i & 0xFF) == 0) ct.ThrowIfCancellationRequested();
             var listing = _order[i];
             ulong above = listing.Folder < _base.FolderCount ? found[listing.Folder] : mine[i];
             int depth = Math.Min(listing.Depth + 1, byte.MaxValue);
             int first = _offsets[i];
+            bool filesToo = true;
+            if (!listing.HasNewFolders || top.Lowest != long.MinValue)
+            {
+                // As in the large part: the files of a folder are left out together when none of them can
+                // match, or none can score enough. New folders are always looked at: the folders below
+                // them need to know what their names hold.
+                ulong present = (above | (above >> 1) | (above >> 2) | (above >> 3)) & query.AllWords;
+                ulong need = 0;
+                bool any = false;
+                for (int t = 0; t < k; t++)
+                {
+                    if (((present >> (t * SearchQuery.BitsPerWord)) & 1) == 0) need |= sigs[t];
+                    any |= (sigs[t] & ~listing.FileUnion) == 0;
+                }
+                filesToo = any && (need & ~listing.FileUnion) == 0;
+                if (filesToo && top.Lowest != long.MinValue && usage is null)
+                    filesToo = ((long)Scoring.Combine(query.BestSumBelow(above), k, false, depth, 0) << 32) >= top.Lowest;
+                if (!filesToo && !listing.HasNewFolders) continue;
+            }
             for (int e = 0; e < listing.Count; e++)
             {
+                int child = listing.ChildFolder[e];
+                if (child < 0 && !filesToo) continue;
                 ulong q = above;
                 bool own = query.Match(listing.Normalized(e), listing.Sig[e], ref q);
-                int child = listing.ChildFolder[e];
                 if (child >= 0 && _slot.TryGetValue(child, out int slot)) mine[slot] = q;
                 if (!own || !query.Complete(q)) continue;
                 int id = _baseEntries + first + e;
@@ -757,7 +809,7 @@ public sealed class ArchiveIndex
                 reach.Push(inner);
             }
         }
-        return new ArchiveIndex(_base, alive, next);
+        return new ArchiveIndex(_base, alive, next, _order);
     }
 
     static bool Inside(List<(int From, int To)> ranges, int folder)
@@ -811,6 +863,8 @@ public sealed class ArchiveIndex
         var orig = new ByteBuffer(text + 16);
         var order = new int[items.Count];
         var scratch = new CharBuffer(64);
+        ulong fileUnion = 0;
+        bool hasNewFolders = false;
         int e = 0;
         for (int i = 0; i < items.Count; i++)
         {
@@ -831,14 +885,17 @@ public sealed class ArchiveIndex
             if (!item.IsDirectory)
             {
                 childFolder[e] = -1;
+                fileUnion |= sig[e];
             }
             else if (item.KeptFolder >= 0)
             {
                 if (!listings.ContainsKey(item.KeptFolder)) throw new ArgumentException("A folder was kept that is not in the index.");
                 childFolder[e] = item.KeptFolder;
+                hasNewFolders = true;
             }
             else
             {
+                hasNewFolders = true;
                 int child = next++;
                 childFolder[e] = child;
                 AddListing(listings, child, [.. path, item.Name], item.Children, ref next);
@@ -869,6 +926,8 @@ public sealed class ArchiveIndex
             Path = path,
             ChildFolder = childFolder,
             Sig = sig,
+            FileUnion = fileUnion,
+            HasNewFolders = hasNewFolders,
             NormStart = normStart,
             OrigStart = origStart,
             Norm = norm.ToArrayAndRelease(),

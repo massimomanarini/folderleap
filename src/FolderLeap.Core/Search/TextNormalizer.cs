@@ -42,6 +42,13 @@ public static class TextNormalizer
         AppendCore(decomposed ?? text, ref buffer, decomposed: decomposed is not null);
     }
 
+    /// <summary>As above, without making a string when the text is plain ASCII, which most names are.</summary>
+    internal static void Append(ReadOnlySpan<char> text, ref CharBuffer buffer)
+    {
+        if (Ascii.IsValid(text)) AppendCore(text, ref buffer, decomposed: false);
+        else Append(new string(text), ref buffer);
+    }
+
     static void AppendCore(ReadOnlySpan<char> text, ref CharBuffer buffer, bool decomposed)
     {
         int first = buffer.Length;

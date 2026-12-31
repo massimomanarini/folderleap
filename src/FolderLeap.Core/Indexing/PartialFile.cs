@@ -122,6 +122,8 @@ public sealed class ScanStateFile
         public double Seconds { get; set; }
         /// <summary>The exclusions the saved index was made with (<see cref="NameFilter.Signature"/>); null in files of older versions.</summary>
         public string? Exclusions { get; set; }
+        /// <summary>The exclusions changed and no complete scan has ended since: something that is no longer excluded may be missing.</summary>
+        public bool NeedsScan { get; set; }
     }
 
     static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };

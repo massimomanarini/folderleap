@@ -277,6 +277,7 @@ public static class ExclusionTests
         {
             using var world = new World();
             world.Options.MergeMinimum = world.Options.MergeMaximum = 12;
+            world.Options.MergeMinGap = TimeSpan.Zero;
             var catalog = world.NewCatalog();
             catalog.Scan("c");
             for (int i = 0; i < 4; i++) world.Archive.Add($"Dati/uno {i}.pdf");
@@ -292,8 +293,15 @@ public static class ExclusionTests
             Check.True(SnapshotFile.TryLoad(catalog.IndexFilePath("c"), world.Archive.Root)!.ContentEquals(catalog.ToSnapshot("c")!), "the index file is written at once");
             var options = new CatalogOptions();
             Check.Equal(20_000, options.MergeLimit(100_000));
-            Check.Equal(60_000, options.MergeLimit(5_000_000));
-            Check.Equal(31_250, options.MergeLimit(250_000));
+            Check.Equal(250_000, options.MergeLimit(5_000_000));
+            Check.Equal(125_000, options.MergeLimit(1_000_000));
+
+            // Folders that change all day fill the small part again at once: the parts are not put together each time.
+            Check.True(options.ShouldMerge(1_000_000, 130_000, null), "over the limit, never merged since the start: now");
+            Check.True(!options.ShouldMerge(1_000_000, 130_000, TimeSpan.FromMinutes(10)), "merged ten minutes ago: not again yet");
+            Check.True(options.ShouldMerge(1_000_000, 130_000, TimeSpan.FromHours(2)), "after the gap");
+            Check.True(options.ShouldMerge(1_000_000, 510_000, TimeSpan.FromMinutes(1)), "four times over the limit: at once");
+            Check.True(!options.ShouldMerge(1_000_000, 120_000, null), "under the limit: never");
         });
     }
 }

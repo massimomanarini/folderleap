@@ -17,9 +17,13 @@ string[] kinds =
     "fattura,verbale,preventivo,contratto,perizia,ricevuta,lettera,bilancio,planimetria,polizza,foto,convocazione".Split(',');
 string[] queries = ["r", "ro", "rosa", "rosa contratti", "rosa fatture 2024", "garibaldi fattura 2025 rosa", "zzz"];
 
-var sizes = args.Length > 0
-    ? args.Select(a => a.Split('x')).Select(p => (int.Parse(p[0]), int.Parse(p[1]))).ToArray()
+//   dotnet run -c Release --project bench/FolderLeap.Bench -- live 1000x30 420 120     (the running program: see LiveBench.cs)
+bool live = args.Length > 0 && args[0] == "live";
+var sizeArgs = args.Skip(live ? 1 : 0).Where(a => a.Contains('x')).ToArray();
+var sizes = sizeArgs.Length > 0
+    ? sizeArgs.Select(a => a.Split('x')).Select(p => (int.Parse(p[0]), int.Parse(p[1]))).ToArray()
     : [(300, 8), (500, 30), (1000, 40)];
+var numbers = args.Where(a => int.TryParse(a, out _)).Select(int.Parse).ToArray();
 
 Console.WriteLine($"{Environment.ProcessorCount} logical cores, {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}, " +
                   $"{System.Runtime.InteropServices.RuntimeInformation.OSDescription}");
@@ -58,6 +62,12 @@ foreach (var (clients, filesFactor) in sizes)
                         $"{year}-{random.Next(1, 13):00}-{random.Next(1, 29):00} n{random.Next(10000)}.pdf", yearId, false);
             }
         }
+    }
+
+    if (live)
+    {
+        LiveBench.Run(names, parents, isDir, queries, numbers.Length > 0 ? numbers[0] : 0, numbers.Length > 1 ? numbers[1] : 0, !args.Contains("noscan"));
+        continue;
     }
 
     // Build: best of three, from names already in memory.
