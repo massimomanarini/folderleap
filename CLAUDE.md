@@ -63,13 +63,13 @@ Per creare installer e zip: `docs/releasing.md`, "Compilare l'installer a mano".
 
 ## Stato al 31/12/2026
 
-Pubblicata: **0.1.0**, prima anteprima pubblica, creata a mano sul PC del titolare.
+Versioni: **0.1.0**, prima anteprima pubblica, creata a mano sul PC del titolare il 30/12/2026; **0.1.1**, unita a `main` il 31/12/2026, con i file creati dal flusso di rilascio di GitHub. La pubblicazione la decide il titolare: lo stato vero è nella pagina delle release.
 
-In lavorazione sul ramo `stage-5-indexing`: **0.1.1** (il numero in `Directory.Build.props` è già 0.1.1), che rifà l'indicizzazione (`docs/spec.md`, sezione 5): a livelli e cercabile mentre procede, riprendibile dopo un'interruzione, avanzamento nella riga di stato, cartelle che non rispondono saltate e riprovate, notifiche e ricerche che fanno rileggere solo le cartelle interessate, modalità di aggiornamento per archivio, scheda Diagnostica. **Non è unita a `main` e non è pubblicata.**
+La **0.1.1** rifà l'indicizzazione (`docs/spec.md`, sezione 5): a livelli e cercabile mentre procede, riprendibile dopo un'interruzione, avanzamento nella riga di stato, cartelle che non rispondono saltate e riprovate, notifiche e ricerche che fanno rileggere solo le cartelle interessate, modalità di aggiornamento per archivio, scheda Diagnostica. Il numero in `Directory.Build.props` va aumentato prima della prossima release.
 
 **Funziona su Windows 11 (0.1.0, provato dal titolare):** ricerca, icona, scorciatoia, impostazioni, finestre Apri e Salva di nuovo tipo, trascinamento, installazione con il setup e disinstallazione. Provato anche su un intero disco di circa 680.000 elementi, e installato su alcuni PC con Google Drive in streaming: su quasi tutti indicizza e funziona; su uno dopo 40 minuti la prima scansione non era finita, senza modo di capire perché (da qui la 0.1.1). Il log di quel PC non è ancora stato visto: la causa non è nota.
 
-**0.1.1, provato solo in automatico:** i test di Core (Linux e Windows) e, su GitHub, compilazione dell'App, pacchetti, installer, finestre vere e avvio, compreso un file nuovo raccolto rileggendo la sua cartella. **Nessuna persona ha ancora usato l'App della 0.1.1**: finestra di ricerca durante l'indicizzazione, impostazioni con le modalità, scheda Diagnostica. I controlli sono in `docs/testing.md`, sezione 6 bis.
+**0.1.1, provato solo in automatico:** i test di Core (Linux e Windows) e, su GitHub, compilazione dell'App, pacchetti, installer, finestre vere e avvio, compreso un file nuovo raccolto rileggendo la sua cartella. **Al momento dell'unione nessun esito di prove a mano era stato riferito**: finestra di ricerca durante l'indicizzazione, impostazioni con le modalità, scheda Diagnostica. I controlli sono in `docs/testing.md`, sezione 6 bis.
 
 **Mai provato, o non confermato:**
 - la 0.1.1 su Google Drive in streaming, e sul PC lento che ha fatto nascere il lavoro;
@@ -82,7 +82,7 @@ In lavorazione sul ramo `stage-5-indexing`: **0.1.1** (il numero in `Directory.B
 
 ## Prossimi passi
 
-**Prima, la 0.1.1:** il titolare la prova su Windows (`docs/testing.md`, sezione 6 bis, a partire dai controlli 100-105), poi sul PC lento, da cui serve il testo della scheda Diagnostica. Solo dopo: unione a `main` e release, su richiesta del titolare.
+**Prima, le prove a mano della 0.1.1** (`docs/testing.md`, sezione 6 bis, a partire dai controlli 100-105), poi sul PC lento, da cui serve il testo della scheda Diagnostica.
 
 **Poi le verifiche** rimaste nell'elenco qui sopra.
 

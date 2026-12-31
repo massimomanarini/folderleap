@@ -10,7 +10,7 @@ Instant folder and file search for Windows. Type two words, land in the right fo
 
 ![Attaching a file in Gmail: the file dialog opens, two words in FolderLeap, Enter, and the dialog is in the right folder](docs/images/demo.gif)
 
-> **Status: first public preview (0.1.0).** Search, tray icon, hotkey, settings, Open and Save dialogs, and drag and drop work on Windows 11. Old-style file dialogs and folder pickers are not driven: FolderLeap copies the path for you to paste. What has been tested with which program is in the [compatibility table](docs/compatibility.md). Version 0.1.1, not released yet, changes how archives are indexed and kept up to date: it passes the automatic tests, but nobody has tried it by hand yet. The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
+> **Status: public preview (0.1.1).** Search, tray icon, hotkey, settings, Open and Save dialogs, and drag and drop work on Windows 11. Old-style file dialogs and folder pickers are not driven: FolderLeap copies the path for you to paste. What has been tested with which program is in the [compatibility table](docs/compatibility.md). Version 0.1.1, not released yet, changes how archives are indexed and kept up to date: it passes the automatic tests, but nobody has tried it by hand yet. The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
 
 ## Download
 
@@ -36,9 +36,9 @@ rossi contracts   →   Clients › Rossi › Contracts
 - Jump straight to a folder, or pick a file, inside the standard Open dialog of any program (attach a file in Outlook or Gmail, for example)
 - Jump to a folder inside the standard Save dialog: the file name you are saving is never touched, and FolderLeap never presses Save
 - Drag files from the results into an email or another program: always a copy, never a move
-- Large or slow archives: the first indexing goes by levels, what it has found can be searched while it goes on, and after an interruption it continues where it stopped *(from 0.1.1)*
-- Stays up to date by itself, reading again only the folders that changed; for each archive you can choose how often everything is checked, or leave it on Automatic *(from 0.1.1)*
-- A Diagnostics page whose text can be copied and sent without any name of archive, folder or file *(from 0.1.1)*
+- Large or slow archives: the first indexing goes by levels, what it has found can be searched while it goes on, and after an interruption it continues where it stopped
+- Stays up to date by itself, reading again only the folders that changed; for each archive you can choose how often everything is checked, or leave it on Automatic
+- A Diagnostics page whose text can be copied and sent without any name of archive, folder or file
 - Accent-insensitive and typo-tolerant
 - Read-only on your archives, fully local, no telemetry
 - No keyboard hook and no fake keyboard or mouse input: FolderLeap only sends window messages to the file dialog you asked it to move

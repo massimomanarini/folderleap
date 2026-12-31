@@ -7,7 +7,7 @@ Ricerca istantanea di cartelle e file per Windows 11: scorciatoia, due parole, I
 - **Licenza:** Apache License 2.0, repository pubblico
 - **Descrizione breve (GitHub):** *Instant folder and file search for Windows. Type two words, land in the right folder, from any app.*
 
-Stato: 31/12/2026, versione 5. Le tappe da 1 a 4 sono fatte e la prima anteprima pubblica, 0.1.0, è uscita il 30/12/2026 (sezione 10). La 0.1.1, in preparazione, cambia l'indicizzazione (sezione 5): a tappe, riprendibile, con aggiornamenti mirati e modalità per archivio. Per riprendere il lavoro: `CLAUDE.md`, nella cartella principale, riassume regole, comandi e prossimi passi.
+Stato: 31/12/2026, versione 5. Le tappe da 1 a 4 sono fatte e la prima anteprima pubblica, 0.1.0, è uscita il 30/12/2026 (sezione 10). La 0.1.1, del 31/12/2026, cambia l'indicizzazione (sezione 5): a tappe, riprendibile, con aggiornamenti mirati e modalità per archivio. Per riprendere il lavoro: `CLAUDE.md`, nella cartella principale, riassume regole, comandi e prossimi passi.
 
 ---
 
@@ -614,7 +614,7 @@ dotnet publish src/FolderLeap.App -c Release -r win-x64 --self-contained true `
 - Il progetto non usa pacchetti NuGet. La pubblicazione `--self-contained` scarica però da nuget.org i componenti di .NET da includere nell'eseguibile: serve la rete.
 - Gli stessi comandi girano su GitHub a ogni push (`.github/workflows/ci.yml`, su Windows). Lì `build/package.ps1` crea anche zip, installer e impronte SHA-256, e l'installer viene installato e disinstallato per prova. Un tag `v…` prepara la bozza di un rilascio con gli stessi file, creati dallo stesso script (`release.yml`). La procedura è in `docs/releasing.md`.
 
-**Cosa è stato provato davvero.** Core, test e benchmark sono compilati ed eseguiti su Linux a ogni modifica. Il progetto App è stato scritto su Linux, dove non si può compilare; il titolare lo ha compilato e avviato su Windows il 30/12/2026. Lo stesso giorno, sempre su Windows 11, ha provato l'aggancio alle finestre Apri e Salva (prova automatica con `0 failed`, poi il Blocco note) e il trascinamento, e ha creato i pacchetti della 0.1.0. I controlli manuali di `docs/testing.md` non sono stati riportati uno per uno: ciò che non è scritto qui o in `docs/compatibility.md` va considerato non verificato. Non sono mai stati provati: Google Drive in streaming, Windows 10, il flusso di rilascio su GitHub.
+**Cosa è stato provato davvero.** Core, test e benchmark sono compilati ed eseguiti su Linux a ogni modifica. Il progetto App è stato scritto su Linux, dove non si può compilare; il titolare lo ha compilato e avviato su Windows il 30/12/2026. Lo stesso giorno, sempre su Windows 11, ha provato l'aggancio alle finestre Apri e Salva (prova automatica con `0 failed`, poi il Blocco note) e il trascinamento, e ha creato i pacchetti della 0.1.0. I controlli manuali di `docs/testing.md` non sono stati riportati uno per uno: ciò che non è scritto qui o in `docs/compatibility.md` va considerato non verificato. Il 31/12/2026 la 0.1.0 è stata installata su alcuni PC con Google Drive in streaming: su quasi tutti funziona, su uno la prima scansione non finiva. Non sono mai stati provati: la 0.1.1 su Google Drive, Windows 10.
 
 ---
 
