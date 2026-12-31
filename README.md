@@ -36,6 +36,7 @@ rossi contracts   →   Clients › Rossi › Contracts
 - Jump straight to a folder, or pick a file, inside the standard Open dialog of any program (attach a file in Outlook or Gmail, for example)
 - Jump to a folder inside the standard Save dialog: the file name you are saving is never touched, and FolderLeap never presses Save
 - Drag files from the results into an email or another program: always a copy, never a move
+- Fast up to about one million files and folders in total: in the benchmark, a two-word search takes about 1 ms on 100,000 entries and about 25 ms on 1.3 million
 - Large or slow archives: the first indexing goes by levels, what it has found can be searched while it goes on, and after an interruption it continues where it stopped
 - Stays up to date by itself, reading again only the folders that changed; for each archive you can choose how often everything is checked, or leave it on Automatic
 - A Diagnostics page whose text can be copied and sent without any name of archive, folder or file

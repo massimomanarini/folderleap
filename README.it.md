@@ -34,6 +34,7 @@ rossi contratti   →   Clienti › Rossi › Contratti
 - Salta direttamente a una cartella, o sceglie un file, dentro la finestra Apri standard di qualsiasi programma (per esempio per allegare un file in Outlook o Gmail)
 - Salta a una cartella dentro la finestra Salva standard: il nome del file che stai salvando non viene mai toccato, e FolderLeap non preme mai Salva
 - Trascina i file dai risultati in una mail o in un altro programma: sempre una copia, mai uno spostamento
+- Veloce fino a circa un milione di file e cartelle in totale: nel benchmark una ricerca di due parole richiede circa 1 ms su 100.000 elementi e circa 25 ms su 1,3 milioni
 - Archivi grandi o lenti: la prima indicizzazione procede a livelli, ciò che ha trovato si può cercare mentre va avanti, e dopo un'interruzione riprende da dove era
 - Si tiene aggiornato da solo, rileggendo solo le cartelle cambiate; per ogni archivio si può scegliere ogni quanto controllare tutto, o lasciare Automatico
 - Una pagina Diagnostica il cui testo si può copiare e mandare senza alcun nome di archivio, cartella o file
