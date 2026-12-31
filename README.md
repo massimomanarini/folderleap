@@ -10,7 +10,7 @@ Instant folder and file search for Windows. Type two words, land in the right fo
 
 ![Attaching a file in Gmail: the file dialog opens, two words in FolderLeap, Enter, and the dialog is in the right folder](docs/images/demo.gif)
 
-> **Status: public preview (0.1.1).** Search, tray icon, hotkey, settings, Open and Save dialogs, and drag and drop work on Windows 11. Old-style file dialogs and folder pickers are not driven: FolderLeap copies the path for you to paste. What has been tested with which program is in the [compatibility table](docs/compatibility.md). Version 0.1.1, not released yet, changes how archives are indexed and kept up to date: it passes the automatic tests, but nobody has tried it by hand yet. The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
+> **Status: public preview (0.1.2, not released yet).** Search, tray icon, hotkey, settings, Open and Save dialogs, and drag and drop work on Windows 11. Old-style file dialogs and folder pickers are not driven: FolderLeap copies the path for you to paste. What has been tested with which program is in the [compatibility table](docs/compatibility.md). Versions 0.1.1 and 0.1.2, not released yet, change how archives are indexed and kept up to date: they pass the automatic tests, but nobody has tried them by hand yet, and the figures below come from a benchmark, not from real disks. The specification is in [docs/spec.md](docs/spec.md) and the build and test instructions in [docs/testing.md](docs/testing.md) (both in Italian).
 
 ## Download
 
@@ -36,7 +36,9 @@ rossi contracts   →   Clients › Rossi › Contracts
 - Jump straight to a folder, or pick a file, inside the standard Open dialog of any program (attach a file in Outlook or Gmail, for example)
 - Jump to a folder inside the standard Save dialog: the file name you are saving is never touched, and FolderLeap never presses Save
 - Drag files from the results into an email or another program: always a copy, never a move
-- Fast up to about one million files and folders in total: in the benchmark, a two-word search takes about 1 ms on 100,000 entries and about 25 ms on 1.3 million
+- Fast up to about one million files and folders in total: in the benchmark, a two-word search takes under 1 ms on 100,000 entries and under 10 ms on 1.3 million
+- A whole system disk can be an archive: a new file costs the same whatever the size of the archive (a fraction of a millisecond besides reading its folder), and the system and temporary folders, where most changes happen and nobody searches, are proposed as left out and can be put back in Settings
+- Rests while nobody is looking: with the search window closed, changed folders are only collected and read every few minutes, or the moment you press the hotkey
 - Large or slow archives: the first indexing goes by levels, what it has found can be searched while it goes on, and after an interruption it continues where it stopped
 - Stays up to date by itself, reading again only the folders that changed; for each archive you can choose how often everything is checked, or leave it on Automatic
 - A Diagnostics page whose text can be copied and sent without any name of archive, folder or file

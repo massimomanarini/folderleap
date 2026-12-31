@@ -70,36 +70,51 @@ Per creare installer e zip: `docs/releasing.md`, "Compilare l'installer a mano".
 
 ## Stato al 31/12/2026
 
-Versioni: **0.1.0**, prima anteprima pubblica, creata a mano sul PC del titolare il 30/12/2026; **0.1.1**, unita a `main` il 31/12/2026, con i file creati dal flusso di rilascio di GitHub. La pubblicazione la decide il titolare: lo stato vero è nella pagina delle release.
+Versioni: **0.1.0**, prima anteprima pubblica, creata a mano sul PC del titolare il 30/12/2026; **0.1.1**, unita a `main` il 31/12/2026, con i file creati dal flusso di rilascio di GitHub; **0.1.2**, sul ramo `stage-6-live-index`, non unita e non pubblicata. La pubblicazione la decide il titolare: lo stato vero è nella pagina delle release.
 
-La **0.1.1** rifà l'indicizzazione (`docs/spec.md`, sezione 5): a livelli e cercabile mentre procede, riprendibile dopo un'interruzione, avanzamento nella riga di stato, cartelle che non rispondono saltate e riprovate, notifiche e ricerche che fanno rileggere solo le cartelle interessate, modalità di aggiornamento per archivio, scheda Diagnostica. Il numero in `Directory.Build.props` va aumentato prima della prossima release.
+La **0.1.1** rifà l'indicizzazione (`docs/spec.md`, sezione 5): a livelli e cercabile mentre procede, riprendibile dopo un'interruzione, avanzamento nella riga di stato, cartelle che non rispondono saltate e riprovate, notifiche e ricerche che fanno rileggere solo le cartelle interessate, modalità di aggiornamento per archivio, scheda Diagnostica.
+
+La **0.1.2** cambia il modo in cui l'indice resta aggiornato (`docs/spec.md`, sezione 5, "L'indice in due parti" ed "Esclusioni per cartella"; sezione 7 per il motore e le misure):
+- l'indice di un archivio ha una parte grande che non si tocca e una piccola con ciò che è cambiato: un file nuovo costa quanto la sua cartella, non quanto l'archivio; le due parti si riuniscono di rado;
+- ciò che cambia si salva in `changes-<id>.bin`; `index-<id>.bin` resta nel formato della 0.1.0 e non si riscrive a ogni modifica;
+- a finestra di ricerca chiusa le cartelle cambiate si raccolgono e si leggono ogni tre minuti, o appena si preme la scorciatoia;
+- cartelle lasciate fuori per archivio (`excludeFolders`), con le cartelle di sistema e temporanee proposte per un disco intero e una scheda Esclusioni nelle Impostazioni;
+- nomi in forma compatta e ricerca con cartelle e file separati: circa metà della memoria, ricerche di più parole molto più veloci.
 
 **Funziona su Windows 11 (0.1.0, provato dal titolare):** ricerca, icona, scorciatoia, impostazioni, finestre Apri e Salva di nuovo tipo, trascinamento, installazione con il setup e disinstallazione. Provato anche su un intero disco di circa 680.000 elementi, e installato su alcuni PC con Google Drive in streaming: su quasi tutti indicizza e funziona; su uno dopo 40 minuti la prima scansione non era finita, senza modo di capire perché (da qui la 0.1.1). Il log di quel PC non è ancora stato visto: la causa non è nota.
 
-**0.1.1, provato solo in automatico:** i test di Core (Linux e Windows) e, su GitHub, compilazione dell'App, pacchetti, installer, finestre vere e avvio, compreso un file nuovo raccolto rileggendo la sua cartella. **Al momento dell'unione nessun esito di prove a mano era stato riferito**: finestra di ricerca durante l'indicizzazione, impostazioni con le modalità, scheda Diagnostica. I controlli sono in `docs/testing.md`, sezione 6 bis.
+**0.1.1 e 0.1.2, provate solo in automatico:** i test di Core (Linux e Windows) e, su GitHub, compilazione dell'App, pacchetti, installer, finestre vere e avvio, compreso un file nuovo raccolto rileggendo la sua cartella senza rifare l'indice. **Nessun esito di prove a mano è stato riferito, per nessuna delle due**: finestra di ricerca durante l'indicizzazione, impostazioni con le modalità, scheda Diagnostica (`docs/testing.md`, sezione 6 bis); riposo a finestra chiusa, scheda Esclusioni, memoria (sezione 6 ter). Le misure della 0.1.2 nella sezione 7 della specifica vengono dal benchmark, con un disco inventato tenuto in memoria: **nulla è stato misurato su un disco vero**.
 
 **Mai provato, o non confermato:**
-- la 0.1.1 su Google Drive in streaming, e sul PC lento che ha fatto nascere il lavoro;
+- la 0.1.1 e la 0.1.2 su Google Drive in streaming, e sul PC lento che ha fatto nascere la 0.1.1;
 - se Google Drive segnala le modifiche fatte da un altro PC (`docs/testing.md`, controllo 111);
 - una cartella che davvero non risponde mai: solo simulata nei test;
-- installazione su un PC senza .NET; aggiornamento dalla 0.1.0 alla 0.1.1;
+- quanto consuma davvero il programma a finestra chiusa su un disco di sistema, e quante volte al giorno riunisce le due parti dell'indice (controlli 130-136): il limite e l'ora di attesa tra due riunioni sono scelti sui numeri del benchmark;
+- la memoria del programma intero su Windows, con la finestra e l'icona (controllo 139): il benchmark misura un processo con il solo archivio;
+- se l'elenco delle cartelle proposte da lasciare fuori è quello giusto su PC veri, e se i testi della scheda Esclusioni si capiscono;
+- installazione su un PC senza .NET; aggiornamento dalla 0.1.0 e dalla 0.1.1 alla 0.1.2, e ritorno alla 0.1.1;
 - Windows 10;
 - quasi tutti i programmi elencati in `docs/compatibility.md`.
 
 ## Prossimi passi
 
-**Prima, le prove a mano della 0.1.1** (`docs/testing.md`, sezione 6 bis, a partire dai controlli 100-105), poi sul PC lento, da cui serve il testo della scheda Diagnostica.
+**Prima, le prove a mano**: della 0.1.2 (`docs/testing.md`, sezione 6 ter, a partire dai controlli 130-137) e, se non sono state fatte, della 0.1.1 (sezione 6 bis, 100-105). Dal PC del titolare, e poi dal PC lento, serve il testo della scheda Diagnostica dopo almeno un'ora di uso.
 
 **Poi le verifiche** rimaste nell'elenco qui sopra.
 
 **Poi le funzioni** (`docs/spec.md`, sezioni 6 e 10):
-1. voci usate di recente: più in alto nei risultati, e mostrate quando la casella è vuota;
+1. voci usate di recente: più in alto nei risultati, e mostrate quando la casella è vuota. La ricerca accetta già l'uso recente come elenco delle voci usate (`CatalogView.Search`, `ArchiveIndex.FindEntry`), e il tetto al punteggio ne tiene conto: mancano `usage.json` e la casella vuota;
 2. file cloud scaricati in anticipo quando ci si ferma su uno di essi;
 3. cartella di appoggio, per i programmi che non accettano il trascinamento;
 4. parole trovate in evidenza, icone per tipo di file, tema scuro;
 5. finestre di scelta cartella attraverso la barra dell'indirizzo: prima si guarda l'esito dell'esperimento in `DialogCheck`.
 
-Rimasto fuori dalla 0.1.1, da valutare con i dati del PC lento: riprendere dopo un'interruzione anche una scansione di controllo (oggi riparte da capo, e l'indice precedente resta in uso); più thread di lettura per gli archivi lenti; modificare le esclusioni dalle Impostazioni.
+Rimasto fuori dalla 0.1.2, da valutare con i dati dei PC veri:
+- **le scansioni complete** sono rimaste com'erano: in Automatico circa il 5% del tempo, e costruiscono ogni volta l'albero intero dell'archivio (memoria passeggera pari a circa due volte l'indice). Dopo la 0.1.2 sono la voce più grande del consumo a regime su un disco intero. Da valutare: farle più rade quando le notifiche funzionano, e confrontarle con l'indice cartella per cartella senza costruire l'albero;
+- riprendere dopo un'interruzione anche una scansione di controllo; più thread di lettura per gli archivi lenti;
+- più thread per la ricerca: solo oltre il milione di elementi e per le ricerche di una lettera (`docs/spec.md`, sezione 7);
+- l'elenco delle parole per la correzione è ancora un dizionario di stringhe: da misurare su un disco vero;
+- una cartella spostata via e sostituita da un'altra con lo stesso nome, senza notifiche dall'interno, può tenere il contenuto vecchio fino alla scansione completa (limite noto, già della 0.1.1).
 
 **Distribuzione:** firma del codice (da valutare SignPath Foundation), pubblicazione su winget, aggiornamenti.
 

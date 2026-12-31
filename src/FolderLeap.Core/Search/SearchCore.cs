@@ -102,6 +102,7 @@ internal sealed class TopHits(int limit)
 {
     readonly PriorityQueue<Candidate, long> _queue = new(Math.Min(limit, 1024));
     long _lowest = long.MinValue;
+    int _lowestScore = int.MinValue;
 
     /// <summary>
     /// With the list full, an entry enters only when <c>score * 2^32 - position</c> is above this.
@@ -109,19 +110,31 @@ internal sealed class TopHits(int limit)
     /// </summary>
     public long Lowest => _lowest;
 
+    /// <summary>
+    /// With the list full, the score of the last entry in it: an entry with a lower score cannot enter,
+    /// one with the same score only if its position is lower. Before that it is the smallest number there is.
+    /// </summary>
+    public int LowestScore => _lowestScore;
+
     public void Add(int id, int score, int position)
     {
         long key = ((long)score << 32) - position;
         if (_queue.Count < limit)
         {
             _queue.Enqueue(new Candidate(id, score, position), key);
-            if (_queue.Count == limit) _queue.TryPeek(out _, out _lowest);
+            if (_queue.Count == limit) NoteLowest();
         }
         else if (key > _lowest)
         {
             _queue.DequeueEnqueue(new Candidate(id, score, position), key);
-            _queue.TryPeek(out _, out _lowest);
+            NoteLowest();
         }
+    }
+
+    void NoteLowest()
+    {
+        _queue.TryPeek(out var last, out _lowest);
+        _lowestScore = last.Score;
     }
 
     /// <summary>The entries kept, best first. The object is empty afterwards.</summary>
@@ -131,6 +144,7 @@ internal sealed class TopHits(int limit)
         while (_queue.TryDequeue(out var candidate, out _)) result.Add(candidate);
         result.Reverse();
         _lowest = long.MinValue;
+        _lowestScore = int.MinValue;
         return result;
     }
 }

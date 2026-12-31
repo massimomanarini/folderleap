@@ -53,7 +53,7 @@ dotnet run -c Release --project tests/FolderLeap.Core.Tests
 **Atteso:** una riga `PASS` per ogni test e in fondo qualcosa come
 
 ```
-208 passed, 0 failed, 1 skipped, 23 s
+244 passed, 0 failed, 1 skipped, 45 s
 ```
 
 - Conta `0 failed`. Con un test fallito compare `FAIL`, il motivo, e in fondo l'elenco `FAILED: ...`.
@@ -94,6 +94,22 @@ dotnet run -c Release --project bench/FolderLeap.Bench -- 300x8
 ```
 
 Se compare l'avviso `WARNING: Debug build`, manca `-c Release` e i numeri non valgono.
+
+**Il programma intero, su un disco inventato** (dalla 0.1.2). Usa le stesse classi del programma (`Catalog`, `IndexService`) con un disco tenuto in memoria, e misura: avvio dall'indice salvato, memoria tenuta per l'archivio, un file nuovo in una cartella, mille file nuovi, una cartella rinominata, lo spostamento di un decimo dell'archivio, una scansione completa e, con i due numeri in fondo, il consumo a regime per quei secondi a finestra chiusa e poi aperta (venti modifiche al secondo in trecento cartelle):
+
+```powershell
+dotnet run -c Release --project bench/FolderLeap.Bench -- live 1000x30            # circa un milione di elementi
+dotnet run -c Release --project bench/FolderLeap.Bench -- live 1000x30 420 150    # anche il consumo a regime: dura dieci minuti
+```
+
+La memoria del processo intero si misura in un processo a parte, che non contiene nulla del benchmark:
+
+```powershell
+dotnet run -c Release --project bench/FolderLeap.Bench -- prepare 1000x30 C:\Temp\fl-bench
+dotnet run -c Release --project bench/FolderLeap.Bench -- memory C:\Temp\fl-bench
+```
+
+**Atteso:** un file nuovo in una cartella costa una frazione di millisecondo e poche decine di KB **a qualsiasi grandezza** (a un milione di elementi la 0.1.1 impiegava circa 450 ms e 240 MB). I numeri misurati su Linux sono nella sezione 7 di `spec.md`.
 
 ---
 

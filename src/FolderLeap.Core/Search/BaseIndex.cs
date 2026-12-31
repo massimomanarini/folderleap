@@ -213,6 +213,8 @@ internal sealed class BaseIndex
         gone = 0;
         nextGone = goneFrom.Length > 0 ? goneFrom[0] : int.MaxValue;
         int hidden = 0, nextHidden = replaced.Length > 0 ? replaced[0] : int.MaxValue;
+        // The most a file can score before the depth is taken off: every word found as well as can be.
+        int bestOfAll = Scoring.Combine(query.BestSumBelow(0x4444_4444_4444_4444), k, false, 0, 0);
         ulong[] union = _dUnion;
         int sinceCheck = 0;
         for (int d = 0; d < folders; d++)
@@ -237,18 +239,21 @@ internal sealed class BaseIndex
                 sinceCheck = 0;
             }
 
+            int fileDepth = Math.Min(depth[d] + 1, byte.MaxValue);
+            // With the list full and no recent uses to count, most folders are too deep for any of their
+            // files to enter it, whatever their names: one comparison settles it.
+            if (usage is null && bestOfAll - fileDepth * Scoring.DepthPenalty < top.LowestScore) continue;
             // A file must hold at least one word in its own name...
             ulong all = union[d];
             ulong q = found[d];
-            int fileDepth = Math.Min(depth[d] + 1, byte.MaxValue);
             if (k == 1)
             {
                 // One word, the search that looks at the most names: the same steps without the loops over the words.
                 ulong wordSig = sigs[0];
                 if ((wordSig & ~all) != 0) continue;
-                if (top.Lowest != long.MinValue)
+                if (usage is not null && top.Lowest != long.MinValue)
                 {
-                    int uses = usage is null ? 0 : usage.MaxInFolder.GetValueOrDefault(d);
+                    int uses = usage.MaxInFolder.GetValueOrDefault(d);
                     if (((long)Scoring.Combine(query.BestSumBelow(q), 1, false, fileDepth, uses) << 32) < top.Lowest) continue;
                 }
                 sinceCheck += b - a;

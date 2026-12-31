@@ -269,7 +269,7 @@ Tre cose, dalla più leggera alla più pesante. Le prime due valgono in tutte le
 
 In più: **il contenuto di una cartella** aperta con → viene sempre letto al momento, in ogni modalità; **F5** e "Aggiorna ora" fanno una scansione completa subito, in ogni modalità.
 
-**Tempo speso.** Rileggere cartelle ha lo stesso limite delle scansioni: dopo un aggiornamento mirato il successivo non parte prima di 20 volte il tempo che è servito. Dalla 0.1.2 quel tempo è la sola lettura delle cartelle più pochi decimi di millisecondo: non c'è più un indice da rifare (misure nella sezione 7). Fino alla 0.1.1 un solo file nuovo costava, su un milione di elementi, circa mezzo secondo e oltre 100 MB di memoria passeggera, e su un disco intero, dove qualcosa cambia sempre, questo succedeva ogni dieci secondi per tutto il giorno. A riposo il programma non fa nulla: un thread per archivio che dorme fino alla prossima scadenza. Dopo un aggiornamento mirato non si scrive subito su disco: dopo 5 minuti dalla prima modifica non salvata, e alla chiusura, si scrive **solo ciò che è cambiato** (`changes-<id>.bin`), non il file dell'indice.
+**Tempo speso.** Rileggere cartelle ha lo stesso limite delle scansioni: dopo un aggiornamento mirato il successivo non parte prima di 20 volte il tempo che è servito. Dalla 0.1.2 quel tempo è la sola lettura delle cartelle più pochi decimi di millisecondo: non c'è più un indice da rifare (misure nella sezione 7). Fino alla 0.1.1 un solo file nuovo costava, su un milione di elementi, circa 450 ms e 240 MB di memoria passeggera, e su un disco intero, dove qualcosa cambia sempre, questo succedeva ogni dieci secondi per tutto il giorno. A riposo il programma non fa nulla: un thread per archivio che dorme fino alla prossima scadenza. Dopo un aggiornamento mirato non si scrive subito su disco: dopo 5 minuti dalla prima modifica non salvata, e alla chiusura, si scrive **solo ciò che è cambiato** (`changes-<id>.bin`), non il file dell'indice.
 
 **Regola 3 e aggiornamenti mirati.** Un aggiornamento mirato non deve diventare un modo per aggirarla:
 - parte solo da un indice completo, mai durante la prima indicizzazione;
@@ -302,7 +302,7 @@ Si sceglie nelle Impostazioni, da un elenco già su **Automatico**, con una riga
 Se una scansione trova esattamente gli stessi elementi, l'indice in memoria non si tocca e il file non si riscrive.
 
 ### L'indice in due parti
-Fino alla 0.1.1 valeva la frase "non servono strutture incrementali: l'indice si ricostruisce per intero e si scambia". Con un archivio piccolo è vero. Con un disco intero no: a ogni file nuovo l'elenco dell'archivio diventava un albero, l'albero tornava elenco e l'indice di tutti gli archivi veniva rifatto. Misurato il 31/12/2026 su un milione di elementi: mezzo secondo e 126 MB di memoria passeggera **per un file**.
+Fino alla 0.1.1 valeva la frase "non servono strutture incrementali: l'indice si ricostruisce per intero e si scambia". Con un archivio piccolo è vero. Con un disco intero no: a ogni file nuovo l'elenco dell'archivio diventava un albero, l'albero tornava elenco e l'indice di tutti gli archivi veniva rifatto. Misurato il 31/12/2026 su un milione di elementi: circa 450 ms e 240 MB di memoria passeggera **per un file** (sezione 7).
 
 Dalla 0.1.2 l'indice di un archivio (`ArchiveIndex`) ha due parti:
 
@@ -578,19 +578,61 @@ Solo se la ricerca non trova nulla. Ogni parola che **non compare in nessun nome
 Se anche la ricerca corretta non trova nulla, non si mostra alcuna correzione. `SearchWithCorrection` fa tutto questo in una chiamata.
 
 ### Misure
-Archivio sintetico, macchina Linux con 2 core, un solo thread, .NET 10.0.16, build Release. Misurate il 30/12/2026 con `bench/FolderLeap.Bench`. Indicative: vanno ripetute su PC Windows reali, e su questa macchina oscillano del 20-30% da un'esecuzione all'altra.
+Tutte del 31/12/2026, con `bench/FolderLeap.Bench`: archivio inventato, macchina Linux con 2 core condivisi, un solo thread di ricerca, .NET 10.0.16, build Release. **Sono misure di laboratorio**: il disco è tenuto in memoria, quindi contano il lavoro del programma e non quello di un disco vero; vanno ripetute su PC Windows reali (`docs/testing.md`, sezione 6 ter). Su questa macchina oscillano del 20-30% da un'esecuzione all'altra: dove i due numeri sono vicini, la differenza non è significativa. "Prima" è la 0.1.1, misurata con lo stesso programma compilato contro quel codice.
 
-| Elementi | Costruzione indice | Memoria dell'indice | 2 parole | 3 parole | 1 lettera (caso peggiore) | Con correzione |
-|---|---|---|---|---|---|---|
-| 103.000 | 63 ms | 16 MB | 0,9 ms | 2,2 ms | 3,1 ms | 4,7 ms |
-| 501.000 | 124 ms | 88 MB | 7,3 ms | 13 ms | 24 ms | 27 ms |
-| 1.302.000 | 328 ms | 232 MB | 27 ms | 41 ms | 46 ms | 82 ms |
+**Ricerca**, mediana in millisecondi (prima → ora). 100.000 elementi: mediana di cinque esecuzioni alternate; le altre misure: tre.
 
-(Mediane su 200 ricerche, 20 per la correzione. La costruzione esclude la lettura dal disco. La memoria comprende i nomi originali. "Con correzione" è una ricerca di 3 parole con un errore: ricerca a vuoto, correzione e seconda ricerca.)
+| Ricerca | 103.000 | 501.000 | 1.302.000 | 4.899.000 (una esecuzione) |
+|---|---|---|---|---|
+| `r` (una lettera: il caso peggiore) | 4,05 → 3,33 | 22,7 → 17,7 | 60-84 → 51-68 | 225 → 165 |
+| `ro` | 2,26 → 2,06 | 13,0 → 10,3 | 46 → 28,5 | 172 → 104 |
+| `rosa` | 0,79 → 0,81 | 4,1 → 3,2 | 19-24 → 8,8 | 90 → 3,4 |
+| `rosa contratti` | 1,21 → 0,83 | 7,2 → 2,6 | 23,7 → 9,1 | 90 → 5,3 |
+| `rosa fatture 2024` | 2,91 → 0,74 | 15,7 → 1,9 | 41,8 → 6,2 | 168 → 9,1 |
+| `garibaldi fattura 2025 rosa` | 3,45 → 0,58 | 19,7 → 2,0 | 50-68 → 4,5 | 197 → 27 |
+| `zzz` (nessun risultato) | 1,35 → 1,30 | 7,8 → 7,3 | 26 → 18 | 115 → 66 |
+| con un errore di battitura (`rosa contrati 2024`) | 5,9 → 2,2 | 32 → 7,6 | 92-122 → 31 | non misurata |
 
-Nella stessa sessione il codice di riferimento, sul suo archivio sintetico quasi identico, ha dato per 2 parole 2,1 / 12 / 33 ms e per la costruzione 87 / 271 / 635 ms.
+Le ricerche di più parole guadagnano molto perché l'elenco dei risultati si riempie presto e quasi tutte le cartelle vengono saltate; quelle di una parola sola guardano comunque quasi tutti i nomi, e a 100.000 elementi sono uguali a prima entro l'errore di misura (`rosa`: 0,81 contro 0,79 ms). L'archivio inventato ha molte cartelle simili, il che favorisce il tetto al punteggio: su un archivio vero il guadagno può essere minore.
 
-Da qui la scelta: **niente SQLite, niente indice a trigrammi, niente multi-thread**. Aggiungerebbero complessità senza un vantaggio percepibile. Solo oltre il milione di elementi conviene dividere il lavoro per rami su più core, e ridurre la memoria (oggi circa 170 byte per elemento).
+**Un aggiornamento**, oltre alla lettura delle cartelle (prima → ora; tra parentesi la memoria passeggera):
+
+| Che cosa cambia | 103.000 | 501.000 | 1.302.000 | 4.899.000 |
+|---|---|---|---|---|
+| un file nuovo in una cartella | 41 ms (17 MB) → 0,24 ms (13 KB) | 198 ms (87 MB) → 0,26 ms (20 KB) | 550 ms (310 MB) → 0,31 ms (25 KB) | 2.285 ms (1.167 MB) → 0,31 ms (24 KB) |
+| 1.000 file nuovi in una cartella | 69 → 3,1 ms | 216 → 2,9 ms | 600 → 3,1 ms | 2.147 → 3,2 ms |
+| rinominata una cartella con circa 1.000 elementi sotto | 43 → 4,1 ms | 224 → 6,7 ms | 583 → 7,0 ms | 2.037 → 14 ms |
+| salvare su disco ciò che è cambiato | 33 → 6 ms | 180 → 8 ms | 210 → 8 ms | 940 → 7 ms |
+
+Il costo non dipende più dalla grandezza dell'archivio: un file nuovo costa lo stesso a 100.000 e a 4,9 milioni di elementi.
+
+**Spostare un decimo dell'archivio in una volta** (130.000 elementi su 1,3 milioni, come rinominare una cartella vicina alla cima): la parte piccola supera il limite e le due parti vengono riunite. 756 ms e 310 MB passeggeri, compresa la scrittura del file dell'indice; la 0.1.1 ne impiegava 646. È il solo caso in cui si torna al costo di prima, ed è il costo che prima aveva **ogni** aggiornamento. A 501.000 elementi (50.000 spostati): 458 ms; a 103.000 (10.000 spostati): 202 ms.
+
+**Memoria.** L'indice da solo: 8,2 MB a 103.000 elementi (prima 16,4), 42 MB a 501.000 (prima 88), 115 MB a 1.302.000 (prima 232): circa 88 byte per elemento contro 178. Ma l'indice non era tutto: la 0.1.1 teneva anche l'elenco di ogni archivio e le stringhe dei nomi, in tutto circa 210 byte per elemento; ora tutto ciò che il programma tiene per un archivio sono circa 90 byte per elemento, 94 con le parole per la correzione. Conta il processo intero, misurato in un processo che fa solo ciò che fa il programma all'avvio (carica l'indice salvato e cerca), senza finestre:
+
+| Elementi | Memoria in uso dal processo, prima → ora | Di cui dati | Processo vuoto |
+|---|---|---|---|
+| 103.000 | 76 → 61 MB | 26 → 10 MB | 27 MB |
+| 1.003.000 | 388 → 138 MB | 337 → 91 MB | 27 MB |
+| 1.302.000 | 493 → 164 MB | 449 → 118 MB | 27 MB |
+
+A un milione di elementi il processo intero usa circa 145 byte per elemento contro 405. Sotto i 100.000 elementi la differenza si vede poco, perché quasi tutto è il programma stesso. L'App ha in più la finestra e l'icona: non misurato qui.
+
+**Avvio dall'indice salvato**: 1,0 s e 155 MB passeggeri a 1.302.000 elementi (prima 1,1 s e 432 MB); 2,0 s e 583 MB a 4.899.000 (prima 3,8 s e 1.623 MB).
+
+**A regime, su un disco occupato.** Un milione di elementi; venti volte al secondo un file cambia nome in una di trecento cartelle, senza sosta; nessuna scansione completa, per vedere il solo costo di seguire le modifiche. I numeri comprendono il lavoro di chi produce le modifiche, uguale nei tre casi.
+
+| | Processore (di un core) | Memoria passeggera per ora | Aggiornamenti per ora | Cartelle lette per ora |
+|---|---|---|---|---|
+| 0.1.1 | 6,1% | 84 GB | 360 | 50.000 |
+| 0.1.2, finestra chiusa | 0,2% | 0,15 GB | 17 | 4.500 |
+| 0.1.2, finestra aperta | 0,65% | 1,6 GB | 1.800 | 67.000 |
+
+In nessuno dei due casi della 0.1.2 le due parti dell'indice sono state riunite: la parte piccola si è fermata intorno a 10.000 elementi, cioè il contenuto delle trecento cartelle. A finestra aperta gli aggiornamenti sono più frequenti di prima (uno ogni due secondi invece di uno ogni dieci) perché ognuno costa così poco che il limite del 5% non li trattiene più.
+
+**Una scansione completa** (disco in memoria, quindi solo il lavoro del programma): a 1.302.000 elementi circa 1,0 s e 195 MB passeggeri, prima circa 1,0 s e 215 MB; a 103.000 elementi 0,23-0,37 s contro 0,19-0,26. **Non è migliorata**, e sulle misure piccole è un poco più lenta: costruisce ancora l'albero intero dell'archivio, e lo confronta con l'indice in forma compatta. Dopo questa versione è la voce più grande del consumo a regime; su un disco vero il suo tempo è quasi tutto lettura del disco (32 secondi sul disco da 680.000 elementi del 30/12/2026).
+
+Da qui le scelte: **niente SQLite, niente indice a trigrammi, ricerca su un solo thread** ("Valutato e lasciato com'è", più sotto). Il limite indicato agli utenti resta "circa un milione di elementi in totale": oltre, le ricerche di una sola lettera superano i 100 ms e la memoria i 400 MB.
 
 ### Collegamento con la casella
 Ricerca fuori dal thread dell'interfaccia; ogni tasto annulla la ricerca precedente (`CancellationToken`). Nessun ritardo artificiale tra tasto e ricerca.
@@ -629,7 +671,7 @@ Obiettivi da verificare, non misure.
 | Tasto → risultati, 100.000 elementi | < 30 ms |
 | Avvio → ricerca possibile, da indice salvato | < 1 s |
 | CPU a riposo | circa 0% |
-| Memoria con 100.000 elementi | < 150 MB (l'indice da solo ne occupa circa 16, sezione 7) |
+| Memoria con 100.000 elementi | < 150 MB (tutto ciò che si tiene per l'archivio occupa circa 9 MB, sezione 7) |
 | File cloud scaricati durante la scansione | 0 |
 
 ---
