@@ -16,6 +16,7 @@ internal sealed class SearchForm : Form
     readonly Action _refresh;
     readonly FileLog _log;
     readonly Action<string> _notify;
+    readonly Action<bool> _attention;
     readonly TextBox _box = new();
     readonly ListBox _list = new();
     readonly Label _info = new();
@@ -42,9 +43,11 @@ internal sealed class SearchForm : Form
     /// <param name="statuses">The state of every archive, for the status line.</param>
     /// <param name="freshen">Asks to read again the folders of the first results.</param>
     /// <param name="notify">Shows a short message when this window is no longer visible.</param>
+    /// <param name="attention">Told true when this window is shown and false when it is hidden. It must return at once.</param>
     public SearchForm(Func<Catalog> catalog, Func<List<RootStatus>> statuses, Action<List<string>> freshen, Action refresh,
-        FileLog log, Action<string> notify)
+        FileLog log, Action<string> notify, Action<bool> attention)
     {
+        _attention = attention;
         _catalog = catalog;
         _statuses = statuses;
         _freshen = freshen;
@@ -147,6 +150,9 @@ internal sealed class SearchForm : Form
     /// <param name="foreground">The window Enter may act on if it is a file dialog; zero for none.</param>
     public void ShowSearch(IntPtr foreground)
     {
+        // Someone is looking: what changed while the window was closed is read now, in the background.
+        // The window does not wait for it; what is found appears by itself.
+        _attention(true);
         _target = null;
         if (foreground != IntPtr.Zero && foreground != Handle)
         {
@@ -180,6 +186,7 @@ internal sealed class SearchForm : Form
         _clock.Stop();
         _refreshWaiting = false;
         Hide();
+        _attention(false);
     }
 
     protected override void OnLoad(EventArgs e)

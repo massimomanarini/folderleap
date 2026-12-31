@@ -31,6 +31,8 @@ $config = @{
     roots = @(@{ id = 'smoke'; label = 'Smoke'; path = $archive; kind = 'local' })
     hotkey = 'Ctrl+Shift+F12'
     language = 'en'
+    # Nobody opens the search window here, so the program rests: changes are read together after this time (3 minutes if not set).
+    updateWhenClosedSeconds = 5
 }
 Set-Content -LiteralPath (Join-Path $dataDir 'config.json') -Value ($config | ConvertTo-Json -Depth 5) -Encoding utf8
 
@@ -47,7 +49,8 @@ try {
     Start-Sleep -Seconds 3
     if ($process.HasExited) { throw "FolderLeap.exe ended by itself with exit code $($process.ExitCode)." }
 
-    # A file that arrives while the program runs: Windows reports it, and only its folder is read again.
+    # A file that arrives while the program runs: Windows reports it, and only its folder is read again,
+    # a few seconds later because the search window is closed.
     Set-Content -LiteralPath (Join-Path $archive 'Rossi\Contratti\Arrivato.pdf') -Value '' -Encoding ascii
     $deadline = (Get-Date).AddSeconds(45)
     while (-not ((Get-Content -LiteralPath $log -Raw) -match 'archive 1: folder update Updated, folders 1, added 1, removed 0')) {
@@ -67,6 +70,7 @@ try {
     if ($text -match 'Rossi|Contratt|Arrivato|smoke') { throw 'The log contains file, folder or archive names.' }
     if (Test-Path -LiteralPath (Join-Path $dataDir 'partial-smoke.bin')) { throw 'The file of the unfinished indexing was left behind after the indexing ended.' }
     if (-not (Test-Path -LiteralPath (Join-Path $dataDir 'scan-state.json'))) { throw 'The time of the last complete scan was not saved.' }
+    if ($text -match 'parts put together') { throw 'One new file made the program build the whole index again.' }
     Write-Host 'Application smoke test passed: the program stays up, indexes, follows a change and logs without names.'
 }
 finally {

@@ -373,4 +373,37 @@
   <data name="Problem.folderTimeoutSeconds.invalid" xml:space="preserve">
     <value>The time limit for a folder must be at least 1 second.</value>
   </data>
+  <data name="Settings.Tab.Exclusions" xml:space="preserve">
+    <value>Exclusions</value>
+  </data>
+  <data name="Excl.Names" xml:space="preserve">
+    <value>Names left out of every archive, one per line. * stands for any text, ? for one character.</value>
+  </data>
+  <data name="Excl.Archive" xml:space="preserve">
+    <value>Folders left out of this archive:</value>
+  </data>
+  <data name="Excl.FoldersHelp" xml:space="preserve">
+    <value>One per line, as the path below the archive folder, for example Windows\Temp. * stands for any name. A folder left out is not read and is not found; to bring it back, delete its line.</value>
+  </data>
+  <data name="Excl.Suggest" xml:space="preserve">
+    <value>This archive holds {0} system and temporary folders that change all the time and that nobody searches. They are not left out yet.</value>
+  </data>
+  <data name="Excl.SuggestButton" xml:space="preserve">
+    <value>Leave them out</value>
+  </data>
+  <data name="Excl.NoArchive" xml:space="preserve">
+    <value>Add an archive first.</value>
+  </data>
+  <data name="Excl.Note.Count" xml:space="preserve">
+    <value>{0} folders of this archive are left out: see the Exclusions tab.</value>
+  </data>
+  <data name="Excl.Note.Suggested" xml:space="preserve">
+    <value>Some system and temporary folders of this archive can be left out: see the Exclusions tab.</value>
+  </data>
+  <data name="Problem.root.excludeFolders.invalid" xml:space="preserve">
+    <value>A folder to leave out must be written as a path below the archive folder, for example Windows\Temp.</value>
+  </data>
+  <data name="Problem.updateWhenClosedSeconds.invalid" xml:space="preserve">
+    <value>The time to wait before reading changes while the search window is closed (updateWhenClosedSeconds) must be at least 1 second.</value>
+  </data>
 </root>

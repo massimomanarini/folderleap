@@ -13,11 +13,22 @@ namespace FolderLeap.Core;
 /// </summary>
 public static class DiagnosticsReport
 {
+    /// <summary>What the program itself is using: memory and processor time since it started.</summary>
+    public sealed record ProcessFigures(long WorkingSetBytes, long ManagedBytes, TimeSpan ProcessorTime)
+    {
+        public static ProcessFigures Current()
+        {
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            return new ProcessFigures(process.WorkingSet64, GC.GetTotalMemory(false), process.TotalProcessorTime);
+        }
+    }
+
     /// <param name="startedUtc">When the program started.</param>
     /// <param name="logTail">The last lines of the log. By rule it has no names in it; the ids written by version 0.1.0 are taken out here.</param>
     /// <param name="includeLabels">True only for showing on the user's own screen.</param>
     public static string Build(IReadOnlyList<RootStatus> statuses, DateTime utcNow, DateTime startedUtc,
-        IReadOnlyList<string>? logTail = null, bool includeLabels = false, TimeZoneInfo? zone = null, int maxBlockedReaders = 3)
+        IReadOnlyList<string>? logTail = null, bool includeLabels = false, TimeZoneInfo? zone = null, int maxBlockedReaders = 3,
+        ProcessFigures? process = null)
     {
         ArgumentNullException.ThrowIfNull(statuses);
         zone ??= TimeZoneInfo.Local;
@@ -28,6 +39,15 @@ public static class DiagnosticsReport
         text.AppendLine(c, $"{AppInfo.Name} {AppInfo.Version} diagnostics");
         text.AppendLine(c, $"Time: {local:yyyy-MM-dd HH:mm} (UTC{(offset < TimeSpan.Zero ? "-" : "+")}{offset:hh\\:mm}), running for {Span(utcNow - startedUtc)}");
         text.AppendLine(c, $"System: {RuntimeInformation.OSDescription}, {RuntimeInformation.FrameworkDescription}, {Environment.ProcessorCount} processors");
+        process ??= ProcessFigures.Current();
+        var running = utcNow - startedUtc;
+        double share = running > TimeSpan.Zero ? process.ProcessorTime / running * 100 : 0;
+        text.AppendLine(c, $"Program: {process.WorkingSetBytes / 1048576.0:F0} MB of memory in use ({process.ManagedBytes / 1048576.0:F0} MB of data), " +
+                           $"processor time since start {Span(process.ProcessorTime)} ({share:F2}% of one processor)");
+        if (statuses.Count > 0)
+            text.AppendLine(statuses[0].Resting
+                ? "Search window: closed. Changed folders are collected and read every few minutes."
+                : "Search window: open. Changed folders are read as they are reported.");
         text.AppendLine(c, $"Archives: {statuses.Count}");
         foreach (var s in statuses)
         {
@@ -59,6 +79,8 @@ public static class DiagnosticsReport
             text.Append(c, $"  folder updates: {s.FolderUpdates:N0}");
             if (s.LastFolderUpdateUtc is DateTime update) text.Append(c, $", last {Span(utcNow - update)} ago");
             text.AppendLine(c, $"; held back: {YesNo(s.UpdateHeldBack)}");
+            text.AppendLine(c, $"  changed since the index file was written: {s.PendingChanges:N0} entries in {s.ChangedFolders:N0} folders; " +
+                               $"parts of the index put together {s.Merges:N0} times since start");
         }
         if (logTail is { Count: > 0 })
         {

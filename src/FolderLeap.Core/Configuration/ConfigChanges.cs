@@ -18,7 +18,8 @@ public sealed record ConfigChanges(bool RestartIndexing, bool ScheduleChanged, I
         ArgumentNullException.ThrowIfNull(after);
         bool sameRules = before.ExcludeNames.SequenceEqual(after.ExcludeNames, StringComparer.Ordinal)
             && before.MinScanIntervalMinutes == after.MinScanIntervalMinutes
-            && before.FolderTimeoutSeconds == after.FolderTimeoutSeconds;
+            && before.FolderTimeoutSeconds == after.FolderTimeoutSeconds
+            && before.UpdateWhenClosedSeconds == after.UpdateWhenClosedSeconds;
         bool sameList = before.Roots.Count == after.Roots.Count;
         bool schedule = false;
         var unchanged = new HashSet<string>(StringComparer.Ordinal);

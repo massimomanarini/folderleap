@@ -373,4 +373,37 @@
   <data name="Problem.folderTimeoutSeconds.invalid" xml:space="preserve">
     <value>Il tempo limite per una cartella deve essere di almeno 1 secondo.</value>
   </data>
+  <data name="Settings.Tab.Exclusions" xml:space="preserve">
+    <value>Esclusioni</value>
+  </data>
+  <data name="Excl.Names" xml:space="preserve">
+    <value>Nomi lasciati fuori da tutti gli archivi, uno per riga. * vale per qualsiasi testo, ? per un carattere.</value>
+  </data>
+  <data name="Excl.Archive" xml:space="preserve">
+    <value>Cartelle lasciate fuori da questo archivio:</value>
+  </data>
+  <data name="Excl.FoldersHelp" xml:space="preserve">
+    <value>Una per riga, come percorso sotto la cartella dell'archivio, per esempio Windows\Temp. * vale per qualsiasi nome. Una cartella lasciata fuori non viene letta e non si trova; per rimetterla, cancellare la sua riga.</value>
+  </data>
+  <data name="Excl.Suggest" xml:space="preserve">
+    <value>Questo archivio contiene {0} cartelle di sistema e temporanee che cambiano di continuo e che nessuno cerca. Per ora non sono lasciate fuori.</value>
+  </data>
+  <data name="Excl.SuggestButton" xml:space="preserve">
+    <value>Lasciale fuori</value>
+  </data>
+  <data name="Excl.NoArchive" xml:space="preserve">
+    <value>Prima aggiungere un archivio.</value>
+  </data>
+  <data name="Excl.Note.Count" xml:space="preserve">
+    <value>{0} cartelle di questo archivio sono lasciate fuori: vedi la scheda Esclusioni.</value>
+  </data>
+  <data name="Excl.Note.Suggested" xml:space="preserve">
+    <value>Alcune cartelle di sistema e temporanee di questo archivio si possono lasciare fuori: vedi la scheda Esclusioni.</value>
+  </data>
+  <data name="Problem.root.excludeFolders.invalid" xml:space="preserve">
+    <value>Una cartella da lasciare fuori va scritta come percorso sotto la cartella dell'archivio, per esempio Windows\Temp.</value>
+  </data>
+  <data name="Problem.updateWhenClosedSeconds.invalid" xml:space="preserve">
+    <value>Il tempo di attesa prima di leggere le modifiche a finestra chiusa (updateWhenClosedSeconds) deve essere di almeno 1 secondo.</value>
+  </data>
 </root>

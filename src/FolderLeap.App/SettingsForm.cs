@@ -26,6 +26,14 @@ internal sealed class SettingsForm : Form
     readonly Label _freshness = new();
     readonly TextBox _diagnostics = new();
     readonly Label _diagnosticsNote = new();
+    readonly Label _exclusionNote = new();
+    readonly TextBox _excludeNames = new();
+    readonly ComboBox _exclusionArchive = new();
+    readonly TextBox _excludeFolders = new();
+    readonly Label _suggestion = new();
+    readonly Button _suggestionButton = new();
+    readonly Dictionary<string, List<string>> _proposed = new(StringComparer.OrdinalIgnoreCase);     // by archive folder, asked once
+    int _exclusionIndex = -1;       // the archive whose folders are in the box
     readonly System.Windows.Forms.Timer _clock = new() { Interval = 2000 };
     readonly AppConfig _current;
     readonly Func<List<RootStatus>> _statuses;
@@ -97,7 +105,7 @@ internal sealed class SettingsForm : Form
         updateRow.Controls.Add(_mode);
         updateRow.Controls.Add(_at);
         updateRow.Controls.Add(_time);
-        foreach (var label in new[] { _modeHelp, _freshness })
+        foreach (var label in new[] { _modeHelp, _freshness, _exclusionNote })
         {
             label.AutoSize = true;
             label.UseMnemonic = false;
@@ -141,6 +149,7 @@ internal sealed class SettingsForm : Form
         AddRow(layout, updateRow, SizeType.AutoSize);
         AddRow(layout, _modeHelp, SizeType.AutoSize);
         AddRow(layout, _freshness, SizeType.AutoSize);
+        AddRow(layout, _exclusionNote, SizeType.AutoSize);
         AddRow(layout, Caption("Settings.Hotkey"), SizeType.AutoSize);
         AddRow(layout, _hotkey, SizeType.AutoSize);
         AddRow(layout, Caption("Settings.Language"), SizeType.AutoSize);
@@ -150,15 +159,24 @@ internal sealed class SettingsForm : Form
 
         var general = new TabPage(UiText.Get("Settings.Tab.General")) { Padding = new Padding(10), UseVisualStyleBackColor = true };
         general.Controls.Add(layout);
+        var exclusions = new TabPage(UiText.Get("Settings.Tab.Exclusions")) { Padding = new Padding(10), UseVisualStyleBackColor = true };
+        exclusions.Controls.Add(BuildExclusionsPage());
         var diagnostics = new TabPage(UiText.Get("Settings.Tab.Diagnostics")) { Padding = new Padding(10), UseVisualStyleBackColor = true };
         diagnostics.Controls.Add(BuildDiagnosticsPage(refresh));
         var about = new TabPage(UiText.Get("Settings.Tab.About")) { Padding = new Padding(10), UseVisualStyleBackColor = true };
         about.Controls.Add(BuildAboutPage());
         var tabs = new TabControl { Dock = DockStyle.Fill };
         tabs.TabPages.Add(general);
+        tabs.TabPages.Add(exclusions);
         tabs.TabPages.Add(diagnostics);
         tabs.TabPages.Add(about);
-        tabs.SelectedIndexChanged += (_, _) => { if (tabs.SelectedTab == diagnostics) ShowDiagnostics(); };
+        tabs.SelectedIndexChanged += (_, _) =>
+        {
+            if (tabs.SelectedTab == diagnostics) ShowDiagnostics();
+            // Leaving the page keeps what was typed there; coming to it shows the archive selected in General.
+            if (tabs.SelectedTab == exclusions) ShowExclusions(_roots.SelectedIndex >= 0 ? _roots.SelectedIndex : _exclusionIndex);
+            else KeepExclusions();
+        };
         _clock.Tick += (_, _) => ShowFreshness();
         _clock.Start();
 
@@ -181,6 +199,132 @@ internal sealed class SettingsForm : Form
     {
         if (disposing) _clock.Dispose();
         base.Dispose(disposing);
+    }
+
+    /// <summary>
+    /// What is left out: names, valid for every archive, and folders of one archive. Plain text boxes, one
+    /// entry per line: what is there is what is left out, and deleting a line brings a folder back.
+    /// The rules themselves, and the folders proposed for a system disk, are in Core
+    /// (<see cref="NameFilter"/>, <see cref="SuggestedExclusions"/>).
+    /// </summary>
+    Control BuildExclusionsPage()
+    {
+        var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
+        page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+
+        foreach (var box in new[] { _excludeNames, _excludeFolders })
+        {
+            box.Multiline = true;
+            box.AcceptsReturn = true;
+            box.WordWrap = false;
+            box.ScrollBars = ScrollBars.Vertical;
+            box.Dock = DockStyle.Fill;
+        }
+        _excludeNames.Text = ExclusionText.ToText(_working.ExcludeNames);
+        _excludeFolders.Leave += (_, _) => { KeepExclusions(); ShowSuggestion(); };
+
+        _exclusionArchive.DropDownStyle = ComboBoxStyle.DropDownList;
+        _exclusionArchive.Dock = DockStyle.Fill;
+        _exclusionArchive.SelectedIndexChanged += (_, _) =>
+        {
+            if (!_updating) ShowExclusions(_exclusionArchive.SelectedIndex);
+        };
+
+        _suggestion.AutoSize = true;
+        _suggestion.UseMnemonic = false;
+        _suggestion.MaximumSize = new Size(620, 0);
+        _suggestion.Margin = new Padding(3, 8, 3, 2);
+        _suggestionButton.Text = UiText.Get("Excl.SuggestButton");
+        _suggestionButton.AutoSize = true;
+        _suggestionButton.Click += (_, _) => AddSuggested();
+
+        var namesCaption = Caption("Excl.Names");
+        namesCaption.MaximumSize = new Size(620, 0);
+        var foldersHelp = Caption("Excl.FoldersHelp", gray: true);
+        foldersHelp.MaximumSize = new Size(620, 0);
+
+        AddRow(page, namesCaption, SizeType.AutoSize);
+        AddRow(page, _excludeNames, SizeType.Percent);
+        AddRow(page, Caption("Excl.Archive"), SizeType.AutoSize);
+        AddRow(page, _exclusionArchive, SizeType.AutoSize);
+        AddRow(page, _excludeFolders, SizeType.Percent);
+        AddRow(page, foldersHelp, SizeType.AutoSize);
+        AddRow(page, _suggestion, SizeType.AutoSize);
+        AddRow(page, _suggestionButton, SizeType.AutoSize);
+        return page;
+    }
+
+    /// <summary>
+    /// The folders proposed for an archive: asked once for each folder while this window is open. The disk
+    /// is looked at from another thread, for a short time only (<see cref="SuggestedExclusions.ForDisk"/>).
+    /// </summary>
+    List<string> Proposed(RootConfig root)
+    {
+        if (!_proposed.TryGetValue(root.Path, out var proposed))
+            _proposed[root.Path] = proposed = SuggestedExclusions.ForDisk(root.Path, TimeSpan.FromSeconds(1.5));
+        return proposed;
+    }
+
+    /// <summary>Puts what is typed in the Exclusions page into the configuration being edited.</summary>
+    void KeepExclusions()
+    {
+        _working.ExcludeNames = ExclusionText.ParseNames(_excludeNames.Text);
+        if (_exclusionIndex >= 0 && _exclusionIndex < _working.Roots.Count)
+        {
+            var root = _working.Roots[_exclusionIndex];
+            root.ExcludeFolders = ExclusionText.ParseFolders(_excludeFolders.Text, root.Path);
+        }
+    }
+
+    /// <summary>Shows the folders left out of one archive.</summary>
+    void ShowExclusions(int index)
+    {
+        KeepExclusions();
+        bool any = index >= 0 && index < _working.Roots.Count;
+        _exclusionIndex = any ? index : -1;
+        _updating = true;
+        if (_exclusionArchive.Items.Count == _working.Roots.Count) _exclusionArchive.SelectedIndex = _exclusionIndex;
+        _updating = false;
+        _excludeFolders.Enabled = any;
+        _excludeFolders.Text = any ? ExclusionText.ToText(_working.Roots[index].ExcludeFolders) : "";
+        ShowSuggestion();
+    }
+
+    void ShowSuggestion()
+    {
+        int missing = 0;
+        bool any = _exclusionIndex >= 0 && _exclusionIndex < _working.Roots.Count;
+        if (any)
+        {
+            var root = _working.Roots[_exclusionIndex];
+            missing = SuggestedExclusions.Missing(root, Proposed(root)).Count;
+        }
+        _suggestion.Text = !any ? UiText.Get("Excl.NoArchive") : missing > 0 ? UiText.Format("Excl.Suggest", missing) : "";
+        _suggestionButton.Visible = missing > 0;
+        ShowExclusionNote();
+    }
+
+    void AddSuggested()
+    {
+        KeepExclusions();
+        if (_exclusionIndex < 0 || _exclusionIndex >= _working.Roots.Count) return;
+        var root = _working.Roots[_exclusionIndex];
+        root.ExcludeFolders.AddRange(SuggestedExclusions.Missing(root, Proposed(root)));
+        _excludeFolders.Text = ExclusionText.ToText(root.ExcludeFolders);
+        ShowSuggestion();
+    }
+
+    /// <summary>The line in General that says whether the selected archive leaves folders out, or could.</summary>
+    void ShowExclusionNote()
+    {
+        int index = _roots.SelectedIndex;
+        string text = "";
+        if (index >= 0 && index < _working.Roots.Count)
+        {
+            var root = _working.Roots[index];
+            text = ExclusionText.Note(root, SuggestedExclusions.Missing(root, Proposed(root)).Count);
+        }
+        if (_exclusionNote.Text != text) _exclusionNote.Text = text;
     }
 
     /// <summary>
@@ -352,6 +496,8 @@ internal sealed class SettingsForm : Form
         foreach (var root in _working.Roots) _roots.Items.Add(Describe(root));
         _roots.EndUpdate();
         _roots.SelectedIndex = select >= 0 && select < _roots.Items.Count ? select : -1;
+        _exclusionArchive.Items.Clear();
+        foreach (var root in _working.Roots) _exclusionArchive.Items.Add(root.Label);
         _updating = false;
         OnRootSelected();
     }
@@ -373,6 +519,7 @@ internal sealed class SettingsForm : Form
         _mode.Enabled = any;
         ShowMode(mode, any);
         ShowFreshness();
+        ShowExclusionNote();
     }
 
     void ShowMode(UpdateMode mode, bool any)
@@ -401,6 +548,7 @@ internal sealed class SettingsForm : Form
         _updating = true;
         _roots.Items[index] = Describe(_working.Roots[index]);
         _roots.SelectedIndex = index;
+        if (index < _exclusionArchive.Items.Count) _exclusionArchive.Items[index] = _working.Roots[index].Label;
         _updating = false;
     }
 
@@ -421,13 +569,19 @@ internal sealed class SettingsForm : Form
         for (int n = 2; _working.Roots.Any(r => string.Equals(r.Label, unique, StringComparison.OrdinalIgnoreCase)); n++)
             unique = label + " " + n;
 
-        _working.Roots.Add(new RootConfig
+        var added = new RootConfig
         {
             Id = _working.NewRootId(unique),
             Label = unique,
             Path = path,
             Kind = path.StartsWith(@"\\", StringComparison.Ordinal) ? RootKind.Network : RootKind.Local,
-        });
+        };
+        // A whole disk, or a folder with the Windows or user profile folders inside: the system and
+        // temporary folders are left out from the start. The line under the archive says so, and the
+        // Exclusions page shows them and lets the user bring them back.
+        added.ExcludeFolders = [.. Proposed(added)];
+        KeepExclusions();
+        _working.Roots.Add(added);
         RefreshRoots(_working.Roots.Count - 1);
     }
 
@@ -435,12 +589,15 @@ internal sealed class SettingsForm : Form
     {
         int index = _roots.SelectedIndex;
         if (index < 0 || index >= _working.Roots.Count) return;
+        KeepExclusions();
+        _exclusionIndex = -1;       // the numbers of the archives change
         _working.Roots.RemoveAt(index);
         RefreshRoots(Math.Min(index, _working.Roots.Count - 1));
     }
 
     void Confirm()
     {
+        KeepExclusions();
         _working.Hotkey = _hotkey.Text.Trim();
         int language = _language.SelectedIndex;
         _working.Language = LanguageCodes[language < 0 ? 0 : language];

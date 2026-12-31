@@ -46,7 +46,7 @@ internal sealed class TrayApp : ApplicationContext
         StartIndexing(out _catalog, out _service, atProgramStart: true);
 
         _searchForm = new SearchForm(() => _catalog, () => _service.GetStatuses(), folders => _service.RequestFreshen(folders),
-            () => _service.RefreshNow(), _log, Notify);
+            () => _service.RefreshNow(), _log, Notify, looking => _service.SetAttention(looking));
         _ = _searchForm.Handle;         // create the window now, hidden: the shortcut only has to show it
         _catalog.Changed += OnCatalogChanged;
 
@@ -137,6 +137,7 @@ internal sealed class TrayApp : ApplicationContext
         var options = new IndexServiceOptions
         {
             MinScanInterval = TimeSpan.FromMinutes(Math.Max(1, _config.MinScanIntervalMinutes)),
+            RestingDelay = TimeSpan.FromSeconds(Math.Max(1, _config.UpdateWhenClosedSeconds)),
         };
         service = new IndexService(catalog, roots, filter, options, log, null, atProgramStart);
         service.Start();
@@ -153,6 +154,7 @@ internal sealed class TrayApp : ApplicationContext
         _log.Write($"settings changed: {_config.Roots.Count} archives");
         StartIndexing(out _catalog, out _service, atProgramStart: false);
         _catalog.Changed += OnCatalogChanged;
+        _service.SetAttention(_searchForm.Visible);
         _searchForm.CatalogReplaced();
     }
 

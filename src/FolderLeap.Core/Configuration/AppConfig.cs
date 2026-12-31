@@ -102,6 +102,12 @@ public sealed class AppConfig
 
     public List<string> ExcludeNames { get; set; } = [.. DefaultExcludeNames];
 
+    /// <summary>
+    /// While the search window is closed, folders reported as changed are read this long after the first
+    /// of them, all together. With the window open they are read as they are reported.
+    /// </summary>
+    public int UpdateWhenClosedSeconds { get; set; } = 180;
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Other { get; set; }
 
@@ -169,6 +175,7 @@ public sealed class AppConfig
             else if (!labels.Add(root.Label.Trim())) problems.Add($"root.label.duplicate:{root.Id}");
             if (root.Mode == UpdateMode.Daily && !RootConfig.TryParseTime(root.UpdateTime, out _))
                 problems.Add($"root.updateTime.invalid:{root.Id}");
+            if (root.ExcludeFolders.Any(f => !ExclusionText.IsValidFolder(f))) problems.Add($"root.excludeFolders.invalid:{root.Id}");
             string? full = TryNormalizePath(root.Path);
             if (full is null) { problems.Add($"root.path.invalid:{root.Id}"); continue; }
             foreach (var other in paths)
@@ -179,6 +186,7 @@ public sealed class AppConfig
         if (!global::FolderLeap.Core.Hotkey.TryParse(Hotkey, out _)) problems.Add("hotkey.invalid");
         if (MinScanIntervalMinutes < 1) problems.Add("minScanIntervalMinutes.invalid");
         if (FolderTimeoutSeconds < 1) problems.Add("folderTimeoutSeconds.invalid");
+        if (UpdateWhenClosedSeconds < 1) problems.Add("updateWhenClosedSeconds.invalid");
         return problems;
     }
 
