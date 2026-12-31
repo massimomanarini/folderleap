@@ -129,6 +129,8 @@ internal struct CharBuffer(int capacity)
 
     public readonly ReadOnlySpan<char> Written => _items.AsSpan(0, Length);
 
+    public void Clear() => Length = 0;
+
     public void Add(char c)
     {
         if (Length == _items.Length) Grow();

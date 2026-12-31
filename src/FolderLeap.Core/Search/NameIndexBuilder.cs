@@ -6,20 +6,16 @@ namespace FolderLeap.Core;
 /// </summary>
 public sealed class NameIndexBuilder
 {
-    string[] _names;
-    int[] _parent;
+    BaseBuilder _builder;
     bool[] _isDir;
-    byte[] _depth;
     int _count;
     bool _built;
 
     public NameIndexBuilder(int capacity = 0)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(capacity);
-        _names = new string[capacity];
-        _parent = new int[capacity];
-        _isDir = new bool[capacity];
-        _depth = new byte[capacity];
+        _builder = new BaseBuilder(capacity);
+        _isDir = new bool[Math.Max(capacity, 4)];
     }
 
     public int Count => _count;
@@ -41,13 +37,10 @@ public sealed class NameIndexBuilder
         if (parent < 0 && !isDirectory)
             throw new ArgumentException("A root must be a folder.", nameof(isDirectory));
 
-        if (_count == _names.Length) Grow();
-        int id = _count++;
-        _names[id] = name;
-        _parent[id] = parent;
-        _isDir[id] = isDirectory;
-        _depth[id] = parent < 0 ? (byte)0 : (byte)Math.Min(_depth[parent] + 1, byte.MaxValue);
-        return id;
+        if (_count == _isDir.Length) Array.Resize(ref _isDir, Math.Max(_count * 2, 256));
+        _isDir[_count] = isDirectory;
+        _builder.Add(name, parent, isDirectory);
+        return _count++;
     }
 
     /// <summary>Creates the index. The builder cannot be used afterwards.</summary>
@@ -55,30 +48,8 @@ public sealed class NameIndexBuilder
     {
         if (_built) throw new InvalidOperationException("Build has already been called.");
         _built = true;
-        if (_names.Length != _count)
-        {
-            Array.Resize(ref _names, _count);
-            Array.Resize(ref _parent, _count);
-            Array.Resize(ref _isDir, _count);
-            Array.Resize(ref _depth, _count);
-        }
-        var index = new NameIndex(_names, _parent, _isDir, _depth, _count);
-        _names = [];
-        _parent = [];
+        var index = new NameIndex(_builder.Build());
         _isDir = [];
-        _depth = [];
         return index;
-    }
-
-    void Grow()
-    {
-        long wanted = Math.Max((long)_names.Length * 2, 256);
-        if (wanted > Array.MaxLength) wanted = Array.MaxLength;
-        if (wanted <= _names.Length) throw new InvalidOperationException("Too many entries.");
-        int size = (int)wanted;
-        Array.Resize(ref _names, size);
-        Array.Resize(ref _parent, size);
-        Array.Resize(ref _isDir, size);
-        Array.Resize(ref _depth, size);
     }
 }
